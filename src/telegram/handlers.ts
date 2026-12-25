@@ -1,0 +1,343 @@
+import { ensureChat, updateChat } from "../db/chats";
+import { sendDigest } from "../digest";
+import {
+  askCityText,
+  askCustomTimeText,
+  cityNotFoundText,
+  helpText,
+  invalidTimeText,
+  settingsMenuText,
+  welcomeText,
+} from "../messages/ru";
+import { parseHhMm } from "../schedule/time";
+import {
+  DEFAULT_CITY,
+  LEVELS,
+  TIME_PRESETS,
+  type EnglishLevel,
+} from "../types";
+import { geocodeCity } from "../weather/open-meteo";
+import {
+  TelegramClient,
+  type TelegramCallbackQuery,
+  type TelegramMessage,
+  type TelegramUpdate,
+} from "./api";
+import {
+  cityKeyboard,
+  levelKeyboard,
+  settingsKeyboard,
+  timeKeyboard,
+} from "./keyboards";
+
+export async function handleUpdate(
+  env: Env,
+  update: TelegramUpdate,
+): Promise<void> {
+  const tg = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
+
+  if (update.callback_query) {
+    await handleCallback(env, tg, update.callback_query);
+    return;
+  }
+
+  if (update.message) {
+    await handleMessage(env, tg, update.message);
+  }
+}
+
+async function handleMessage(
+  env: Env,
+  tg: TelegramClient,
+  message: TelegramMessage,
+): Promise<void> {
+  const chatId = message.chat.id;
+  const text = (message.text ?? "").trim();
+  if (!text) return;
+
+  const chat = await ensureChat(env.DB, chatId);
+
+  if (text.startsWith("/")) {
+    const cmd = text.split(/\s+/)[0]!.split("@")[0]!.toLowerCase();
+    switch (cmd) {
+      case "/start": {
+        const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
+        await tg.sendMessage(chatId, welcomeText(refreshed), {
+          reply_markup: settingsKeyboard(refreshed),
+        });
+        return;
+      }
+      case "/settings": {
+        const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
+        await tg.sendMessage(chatId, settingsMenuText(refreshed), {
+          reply_markup: settingsKeyboard(refreshed),
+        });
+        return;
+      }
+      case "/now": {
+        await updateChat(env.DB, chatId, { awaiting: null });
+        await tg.sendMessage(chatId, "⏳ Собираю погоду и слова…");
+        await sendDigest(env, tg, chat, { markSentDate: false });
+        return;
+      }
+      case "/help": {
+        await tg.sendMessage(chatId, helpText());
+        return;
+      }
+      default:
+        await tg.sendMessage(chatId, "Неизвестная команда. /help");
+        return;
+    }
+  }
+
+  if (chat.awaiting === "city") {
+    try {
+      const geo = await geocodeCity(text);
+      if (!geo) {
+        await tg.sendMessage(chatId, cityNotFoundText(text), {
+          reply_markup: cityKeyboard(),
+        });
+        return;
+      }
+      const updated = await updateChat(env.DB, chatId, {
+        city: geo,
+        awaiting: null,
+      });
+      await tg.sendMessage(
+        chatId,
+        `✅ Город: *${geo.name}${geo.country ? `, ${geo.country}` : ""}*\nЧасовой пояс: \`${geo.timezone}\``,
+        { reply_markup: settingsKeyboard(updated) },
+      );
+    } catch (err) {
+      console.error("geocode error", err);
+      await tg.sendMessage(chatId, "Ошибка поиска города. Попробуй ещё раз.");
+    }
+    return;
+  }
+
+  if (chat.awaiting === "custom_time") {
+    const parsed = parseHhMm(text);
+    if (!parsed) {
+      await tg.sendMessage(chatId, invalidTimeText());
+      return;
+    }
+    const hhmm = `${String(parsed.hours).padStart(2, "0")}:${String(parsed.minutes).padStart(2, "0")}`;
+    const updated = await updateChat(env.DB, chatId, {
+      send_time: hhmm,
+      awaiting: null,
+    });
+    await tg.sendMessage(chatId, `✅ Время отправки: *${hhmm}*`, {
+      reply_markup: settingsKeyboard(updated),
+    });
+    return;
+  }
+
+  await tg.sendMessage(
+    chatId,
+    "Используй /settings для настройки или /now для дайджеста.",
+  );
+}
+
+async function handleCallback(
+  env: Env,
+  tg: TelegramClient,
+  cq: TelegramCallbackQuery,
+): Promise<void> {
+  const chatId = cq.message?.chat.id;
+  const messageId = cq.message?.message_id;
+  const data = cq.data ?? "";
+  if (chatId == null) {
+    await tg.answerCallbackQuery(cq.id);
+    return;
+  }
+
+  const chat = await ensureChat(env.DB, chatId);
+
+  try {
+    if (data === "menu:settings") {
+      const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        settingsMenuText(refreshed),
+        settingsKeyboard(refreshed),
+      );
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data === "set:city") {
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        "🏙 Выбери город или введи свой:",
+        cityKeyboard(),
+      );
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data === "set:level") {
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        `📚 Уровень английского (сейчас *${chat.level}*):`,
+        levelKeyboard(chat.level),
+      );
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data === "set:time") {
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        `⏰ Время утреннего сообщения (сейчас *${chat.send_time}*, ${chat.timezone}):`,
+        timeKeyboard(chat.send_time),
+      );
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data === "set:toggle_pause") {
+      const updated = await updateChat(env.DB, chatId, {
+        paused: !chat.paused,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        settingsMenuText(updated),
+        settingsKeyboard(updated),
+      );
+      await tg.answerCallbackQuery(
+        cq.id,
+        updated.paused ? "Рассылка на паузе" : "Рассылка возобновлена",
+      );
+      return;
+    }
+
+    if (data === "cmd:now") {
+      await tg.answerCallbackQuery(cq.id, "Отправляю…");
+      await sendDigest(env, tg, chat, { markSentDate: false });
+      return;
+    }
+
+    if (data === "city:minsk") {
+      const updated = await updateChat(env.DB, chatId, {
+        city: DEFAULT_CITY,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        `✅ Город: *Minsk, Belarus*\nЧасовой пояс: \`Europe/Minsk\``,
+        settingsKeyboard(updated),
+      );
+      await tg.answerCallbackQuery(cq.id, "Минск");
+      return;
+    }
+
+    if (data === "city:custom") {
+      await updateChat(env.DB, chatId, { awaiting: "city" });
+      await tg.sendMessage(chatId, askCityText());
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data.startsWith("level:")) {
+      const level = data.slice("level:".length) as EnglishLevel;
+      if (!LEVELS.includes(level)) {
+        await tg.answerCallbackQuery(cq.id, "Неизвестный уровень");
+        return;
+      }
+      const updated = await updateChat(env.DB, chatId, {
+        level,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        `✅ Уровень: *${level}*`,
+        settingsKeyboard(updated),
+      );
+      await tg.answerCallbackQuery(cq.id, level);
+      return;
+    }
+
+    if (data === "time:custom") {
+      await updateChat(env.DB, chatId, { awaiting: "custom_time" });
+      await tg.sendMessage(chatId, askCustomTimeText());
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data.startsWith("time:")) {
+      const time = data.slice("time:".length);
+      if (!(TIME_PRESETS as readonly string[]).includes(time) && !parseHhMm(time)) {
+        await tg.answerCallbackQuery(cq.id, "Неверное время");
+        return;
+      }
+      const updated = await updateChat(env.DB, chatId, {
+        send_time: time,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        `✅ Время отправки: *${time}*`,
+        settingsKeyboard(updated),
+      );
+      await tg.answerCallbackQuery(cq.id, time);
+      return;
+    }
+
+    await tg.answerCallbackQuery(cq.id);
+  } catch (err) {
+    console.error("callback error", err);
+    await tg.answerCallbackQuery(cq.id, "Ошибка").catch(() => undefined);
+  }
+}
+
+async function editOrSend(
+  tg: TelegramClient,
+  chatId: number,
+  messageId: number | undefined,
+  text: string,
+  reply_markup: ReturnType<typeof settingsKeyboard>,
+): Promise<void> {
+  if (messageId != null) {
+    try {
+      await tg.editMessageText(chatId, messageId, text, { reply_markup });
+      return;
+    } catch {
+      // message may be not editable
+    }
+  }
+  await tg.sendMessage(chatId, text, { reply_markup });
+}
+
+/** Pure helpers exported for unit tests */
+export function parseCommand(text: string): string | null {
+  if (!text.startsWith("/")) return null;
+  return text.split(/\s+/)[0]!.split("@")[0]!.toLowerCase();
+}
+
+export function resolveCallbackAction(data: string): {
+  kind: string;
+  value?: string;
+} {
+  if (data.includes(":")) {
+    const [kind, ...rest] = data.split(":");
+    return { kind: kind!, value: rest.join(":") };
+  }
+  return { kind: data };
+}

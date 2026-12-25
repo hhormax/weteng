@@ -1,0 +1,65 @@
+import type { ChatSettings } from "../types";
+
+export function welcomeText(chat: ChatSettings): string {
+  return [
+    "👋 *Привет! Я weteng.*",
+    "",
+    "Каждое утро пришлю прогноз погоды и несколько английских слов.",
+    "",
+    settingsSummary(chat),
+    "",
+    "Настрой всё кнопками ниже или командой /settings.",
+  ].join("\n");
+}
+
+export function settingsSummary(chat: ChatSettings): string {
+  const status = chat.paused ? "⏸ на паузе" : "✅ активна";
+  const loc = chat.country
+    ? `${chat.city_name}, ${chat.country}`
+    : chat.city_name;
+  return [
+    `🏙 Город: *${escape(loc)}*`,
+    `🗺 Часовой пояс: \`${chat.timezone}\``,
+    `📚 Уровень: *${chat.level}*`,
+    `⏰ Время: *${chat.send_time}* (местное)`,
+    `Статус: ${status}`,
+  ].join("\n");
+}
+
+export function settingsMenuText(chat: ChatSettings): string {
+  return ["⚙️ *Настройки*", "", settingsSummary(chat)].join("\n");
+}
+
+export function helpText(): string {
+  return [
+    "*Команды weteng*",
+    "",
+    "/start — начать и открыть настройки",
+    "/settings — город, уровень, время, пауза",
+    "/now — прислать дайджест прямо сейчас",
+    "/help — эта справка",
+    "",
+    "Утреннее сообщение: погода (Open-Meteo) + 3 английских слова с переводом.",
+    "Слова не повторяются, пока пул уровня не закончится.",
+  ].join("\n");
+}
+
+export function askCityText(): string {
+  return "🏙 Напиши название города (например: `Москва` или `Warsaw`).";
+}
+
+export function askCustomTimeText(): string {
+  return "⏰ Напиши время в формате `HH:MM` (например: `07:45`). Время — в часовом поясе выбранного города.";
+}
+
+export function cityNotFoundText(query: string): string {
+  return `Не нашёл город «${escape(query)}». Попробуй другое написание или нажми кнопку «Минск».`;
+}
+
+export function invalidTimeText(): string {
+  return "Не понял время. Формат: `HH:MM`, например `08:30`.";
+}
+
+function escape(text: string): string {
+  return text.replace(/([_*`\[])/g, "\\$1");
+}
