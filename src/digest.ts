@@ -1,0 +1,62 @@
+import {
+  clearSentWords,
+  getSentWordIds,
+  markWordsSent,
+  updateChat,
+} from "./db/chats";
+import { formatVocabBlock, selectVocabulary } from "./vocab/select";
+import { fetchWeather } from "./weather/open-meteo";
+import { formatWeatherBlock } from "./weather/format";
+import { getLocalParts } from "./schedule/time";
+import type { ChatSettings } from "./types";
+import type { TelegramClient } from "./telegram/api";
+
+export async function buildDigestMessage(
+  env: Env,
+  chat: ChatSettings,
+): Promise<{ text: string; wordIds: Array<{ id: string; level: string }>; localDate: string }> {
+  const weather = await fetchWeather({
+    name: chat.city_name,
+    country: chat.country,
+    latitude: chat.latitude,
+    longitude: chat.longitude,
+    timezone: chat.timezone,
+  });
+
+  let sentIds = await getSentWordIds(env.DB, chat.chat_id, chat.level);
+  let { words, exhausted } = selectVocabulary(chat.level, sentIds, 3);
+
+  if (exhausted) {
+    await clearSentWords(env.DB, chat.chat_id, chat.level);
+    sentIds = new Set();
+    ({ words } = selectVocabulary(chat.level, sentIds, 3));
+  }
+
+  const localDate = getLocalParts(new Date(), chat.timezone).date;
+  const header = `☀️ *Утренний дайджест* · ${localDate}`;
+  const text = [header, "", formatWeatherBlock(weather), "", formatVocabBlock(words)].join(
+    "\n",
+  );
+
+  return {
+    text,
+    wordIds: words.map((w) => ({ id: w.id, level: w.level })),
+    localDate,
+  };
+}
+
+export async function sendDigest(
+  env: Env,
+  tg: TelegramClient,
+  chat: ChatSettings,
+  opts: { markSentDate: boolean } = { markSentDate: true },
+): Promise<void> {
+  const digest = await buildDigestMessage(env, chat);
+  await tg.sendMessage(chat.chat_id, digest.text);
+  await markWordsSent(env.DB, chat.chat_id, digest.wordIds);
+  if (opts.markSentDate) {
+    await updateChat(env.DB, chat.chat_id, {
+      last_sent_date: digest.localDate,
+    });
+  }
+}
