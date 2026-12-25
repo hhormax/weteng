@@ -16,8 +16,7 @@
     {
       "binding": "DB",
       "database_name": "weteng-db",
-      // Replace after: npx wrangler d1 create weteng-db
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "6f648a9a-5f4e-4755-9eda-1281a445557a",
       "migrations_dir": "migrations"
     }
   ]
