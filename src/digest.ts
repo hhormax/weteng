@@ -7,7 +7,7 @@ import {
 import { formatVocabBlock, selectVocabulary } from "./vocab/select";
 import { fetchWeather } from "./weather/open-meteo";
 import { formatWeatherBlock } from "./weather/format";
-import { getLocalParts } from "./schedule/time";
+import { formatDisplayDate, getLocalParts } from "./schedule/time";
 import type { ChatSettings } from "./types";
 import type { TelegramClient } from "./telegram/api";
 
@@ -43,7 +43,7 @@ export async function buildDigestMessage(
   }
 
   const localDate = getLocalParts(new Date(), chat.timezone).date;
-  const header = `*${localDate}*`;
+  const header = `*${formatDisplayDate(localDate)}*`;
   const text = [
     header,
     "",

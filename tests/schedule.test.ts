@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatDisplayDate,
   formatHhMm,
   getLocalParts,
   isDueForDelivery,
@@ -25,6 +26,13 @@ describe("parseHhMm", () => {
 describe("formatHhMm", () => {
   it("zero-pads", () => {
     expect(formatHhMm(7, 5)).toBe("07:05");
+  });
+});
+
+describe("formatDisplayDate", () => {
+  it("converts ISO YYYY-MM-DD to DD.MM.YYYY", () => {
+    expect(formatDisplayDate("2026-12-26")).toBe("26.12.2026");
+    expect(formatDisplayDate("2026-03-15")).toBe("15.03.2026");
   });
 });
 

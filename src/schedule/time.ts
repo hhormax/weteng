@@ -30,6 +30,12 @@ export function getLocalParts(
   return { date: localDate, hours, minutes, hhmm };
 }
 
+/** ISO `YYYY-MM-DD` → display `DD.MM.YYYY` (Telegram digest header). */
+export function formatDisplayDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-");
+  return `${day}.${month}.${year}`;
+}
+
 export function parseHhMm(value: string): { hours: number; minutes: number } | null {
   const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
   if (!m) return null;
