@@ -2,7 +2,7 @@ import type { WeatherSnapshot } from "../types";
 
 export function formatWeatherBlock(w: WeatherSnapshot): string {
   const parts = [
-    `${w.conditionEmoji} *${escapeMd(w.cityName)}* · ${escapeMd(w.conditionText)}, *${w.currentTemp}°C*`,
+    `*${escapeMd(w.cityName)}* · ${w.conditionEmoji} ${escapeMd(w.conditionText)}, *${w.currentTemp}°C*`,
   ];
 
   const periods: string[] = [];

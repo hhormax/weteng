@@ -35,7 +35,7 @@ describe("formatWeatherBlock", () => {
   it("matches the clean digest layout", () => {
     expect(formatWeatherBlock(sample)).toBe(
       [
-        "☁️ *Minsk* · пасмурно, *3°C*",
+        "*Minsk* · ☁️ пасмурно, *3°C*",
         "Утро 3° · День 3° · Вечер 2°",
         "Осадки 0%",
         "Ветер 2 м/с",
