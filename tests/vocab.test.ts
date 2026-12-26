@@ -166,14 +166,50 @@ describe("selectVocabulary", () => {
 });
 
 describe("formatVocabBlock", () => {
-  it("includes word, IPA, translation and examples", () => {
+  it("puts translation after IPA on the same line (no separate pos—translation line)", () => {
     const sample = VOCAB_DATASET.filter((w) => w.level === "B2").slice(0, 2);
+    const w = sample[0]!;
     const text = formatVocabBlock(sample);
     expect(text).toContain("Слова дня");
-    expect(text).toContain(sample[0]!.word);
-    expect(text).toContain(sample[0]!.translation);
-    expect(text).toContain(sample[0]!.exampleEn);
+    expect(text).toContain(w.word);
+    expect(text).toContain(w.translation);
+    expect(text).toContain(w.exampleEn);
     expect(text).toContain(sample[1]!.word);
+
+    const headerLine = text
+      .split("\n")
+      .find((line) => line.includes(w.word) && line.includes(w.ipa));
+    expect(headerLine).toBeTruthy();
+    expect(headerLine).toContain(` — ${w.translation}`);
+    expect(headerLine).toContain(`_(${w.pos})_`);
+    // Old two-line layout: IPA alone, then `_pos_ — translation`
+    expect(text).not.toMatch(
+      new RegExp(`${w.ipa.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n_`),
+    );
+  });
+
+  it("omits example sentence and translation when showExamples is false", () => {
+    const sample = VOCAB_DATASET.filter((w) => w.level === "B2").slice(0, 1);
+    const w = sample[0]!;
+    const text = formatVocabBlock(sample, "all", false);
+    expect(text).toContain(w.word);
+    expect(text).toContain(w.translation);
+    expect(text).toContain(w.ipa);
+    expect(text).not.toContain(w.exampleEn);
+    expect(text).not.toContain(w.exampleRu);
+    expect(text).not.toContain("💬");
+    expect(text).not.toContain("↳");
+  });
+
+  it("includes examples by default / when showExamples is true", () => {
+    const sample = VOCAB_DATASET.filter((w) => w.level === "B2").slice(0, 1);
+    const w = sample[0]!;
+    const withDefault = formatVocabBlock(sample);
+    const withTrue = formatVocabBlock(sample, "all", true);
+    expect(withDefault).toContain(`💬 ${w.exampleEn}`);
+    expect(withDefault).toContain(`↳ ${w.exampleRu}`);
+    expect(withTrue).toContain(w.exampleEn);
+    expect(withTrue).toContain(w.exampleRu);
   });
 
   it("shows topic label when a specific topic is selected", () => {

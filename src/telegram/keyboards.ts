@@ -42,13 +42,17 @@ export function settingsKeyboard(chat: ChatSettings): InlineKeyboardMarkup {
   };
 }
 
-export function languageKeyboard(_chat: ChatSettings): InlineKeyboardMarkup {
+export function languageKeyboard(chat: ChatSettings): InlineKeyboardMarkup {
+  const examplesBtn = chat.show_examples
+    ? "💬 Примеры: вкл"
+    : "💬 Примеры: выкл";
   return {
     inline_keyboard: [
       [
         { text: "📊 Уровень", callback_data: "lang:level" },
         { text: "🗂 Тема", callback_data: "lang:topic" },
       ],
+      [{ text: examplesBtn, callback_data: "lang:toggle_examples" }],
       [{ text: "« Назад", callback_data: "menu:settings" }],
     ],
   };

@@ -26,6 +26,8 @@ export interface ChatSettings {
   timezone: string;
   level: EnglishLevel;
   topic: VocabTopic;
+  /** When true, digest includes example sentence + Russian under each word. */
+  show_examples: boolean;
   send_time: string;
   paused: boolean;
   last_sent_date: string | null;
@@ -82,7 +84,17 @@ export const DEFAULT_CITY: GeoCity = {
 
 export const DEFAULT_LEVEL: EnglishLevel = "B2";
 export const DEFAULT_TOPIC: VocabTopic = "all";
+export const DEFAULT_SHOW_EXAMPLES = true;
 export const DEFAULT_SEND_TIME = "08:00";
+
+/** Missing/null column → true (pre-migration rows). */
+export function normalizeShowExamples(
+  raw: number | boolean | null | undefined,
+): boolean {
+  if (raw === null || raw === undefined) return DEFAULT_SHOW_EXAMPLES;
+  if (typeof raw === "boolean") return raw;
+  return raw !== 0;
+}
 
 export const TIME_PRESETS = [
   "07:00",

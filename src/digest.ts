@@ -49,7 +49,7 @@ export async function buildDigestMessage(
     "",
     formatWeatherBlock(weather),
     "",
-    formatVocabBlock(words, chat.topic),
+    formatVocabBlock(words, chat.topic, chat.show_examples),
   ].join("\n");
 
   return {
