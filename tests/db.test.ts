@@ -18,9 +18,9 @@ describe("normalizeTopic", () => {
 });
 
 describe("normalizeShowExamples", () => {
-  it("defaults missing/null to true", () => {
-    expect(normalizeShowExamples(undefined)).toBe(true);
-    expect(normalizeShowExamples(null)).toBe(true);
+  it("defaults missing/null to false", () => {
+    expect(normalizeShowExamples(undefined)).toBe(false);
+    expect(normalizeShowExamples(null)).toBe(false);
   });
 
   it("treats 0 as false and non-zero as true", () => {
@@ -62,9 +62,9 @@ describe("mapRow topic / show_examples backwards compatibility", () => {
     expect(mapRow({ ...base, topic: "nature" }).topic).toBe("nature");
   });
 
-  it("defaults missing/null show_examples to true", () => {
-    expect(mapRow({ ...base }).show_examples).toBe(true);
-    expect(mapRow({ ...base, show_examples: null }).show_examples).toBe(true);
+  it("defaults missing/null show_examples to false", () => {
+    expect(mapRow({ ...base }).show_examples).toBe(false);
+    expect(mapRow({ ...base, show_examples: null }).show_examples).toBe(false);
   });
 
   it("maps show_examples 0/1", () => {
@@ -99,7 +99,7 @@ describe("updateChat topic / show_examples persistence (mock D1)", () => {
                     timezone: "Europe/Minsk",
                     level: "B2",
                     topic: storedTopic,
-                    show_examples: storedShowExamples ?? 1,
+                    show_examples: storedShowExamples ?? 0,
                     send_time: "08:00",
                     paused: 0,
                     last_sent_date: null,
@@ -115,7 +115,7 @@ describe("updateChat topic / show_examples persistence (mock D1)", () => {
                 if (sql.includes("INSERT INTO chats")) {
                   // binds: chatId, city…timezone, level, topic, show_examples, send_time
                   storedTopic = String(binds[7] ?? "all");
-                  storedShowExamples = Number(binds[8] ?? 1);
+                  storedShowExamples = Number(binds[8] ?? 0);
                 }
                 if (sql.includes("UPDATE chats SET") && sql.includes("topic = ?")) {
                   storedTopic = String(binds[0]);
@@ -142,14 +142,14 @@ describe("updateChat topic / show_examples persistence (mock D1)", () => {
 
     const { ensureChat, updateChat } = await import("../src/db/chats");
 
-    // First ensure creates with default topic + show_examples
+    // First ensure creates with default topic + show_examples off
     const created = await ensureChat(db, 7);
     expect(created.topic).toBe("all");
-    expect(created.show_examples).toBe(true);
+    expect(created.show_examples).toBe(false);
     expect(runs.some((r) => r.sql.includes("INSERT INTO chats"))).toBe(true);
     const insert = runs.find((r) => r.sql.includes("INSERT"))!;
     expect(insert.binds).toContain("all");
-    expect(insert.binds).toContain(1);
+    expect(insert.binds).toContain(0);
     expect(insert.sql).toContain("show_examples");
 
     const updated = await updateChat(db, 7, { topic: "ai" });
@@ -160,12 +160,12 @@ describe("updateChat topic / show_examples persistence (mock D1)", () => {
       ),
     ).toBe(true);
 
-    const toggled = await updateChat(db, 7, { show_examples: false });
-    expect(toggled.show_examples).toBe(false);
+    const toggled = await updateChat(db, 7, { show_examples: true });
+    expect(toggled.show_examples).toBe(true);
     expect(
       runs.some(
         (r) =>
-          r.sql.includes("show_examples = ?") && r.binds.includes(0),
+          r.sql.includes("show_examples = ?") && r.binds.includes(1),
       ),
     ).toBe(true);
   });
