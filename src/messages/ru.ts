@@ -1,15 +1,8 @@
 import type { ChatSettings } from "../types";
 
-export function welcomeText(chat: ChatSettings): string {
-  return [
-    "👋 *Привет! Я weteng.*",
-    "",
-    "Каждое утро пришлю прогноз погоды и несколько английских слов.",
-    "",
-    settingsSummary(chat),
-    "",
-    "Настрой всё в следующем сообщении, кнопкой «⚙️ Настройки» внизу или /settings.",
-  ].join("\n");
+/** Minimal first /start message — attaches ReplyKeyboardMarkup (no inline). */
+export function welcomeText(): string {
+  return "Привет! Выбирай настройки ниже 👇";
 }
 
 export function settingsSummary(chat: ChatSettings): string {
@@ -38,9 +31,6 @@ export function helpText(): string {
     "/settings — город, уровень, время, пауза",
     "/now — прислать дайджест прямо сейчас",
     "/help — эта справка",
-    "",
-    "Утреннее сообщение: погода (Open-Meteo) + 3 английских слова с переводом.",
-    "Слова не повторяются, пока пул уровня не закончится.",
   ].join("\n");
 }
 

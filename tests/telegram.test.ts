@@ -212,12 +212,22 @@ describe("keyboards", () => {
 });
 
 describe("Russian UI copy", () => {
-  it("welcome and settings mention defaults", () => {
-    expect(welcomeText(chat)).toContain("weteng");
-    expect(welcomeText(chat)).toContain("Minsk");
+  it("welcome is a minimal one-liner for ReplyKeyboard attach", () => {
+    expect(welcomeText()).toBe("Привет! Выбирай настройки ниже 👇");
+    expect(welcomeText()).not.toMatch(/Open-Meteo|пул уровня|Утреннее сообщение/i);
+  });
+
+  it("settings menu mentions defaults", () => {
     expect(settingsMenuText(chat)).toContain("B2");
     expect(settingsMenuText(chat)).toContain("08:00");
-    expect(helpText()).toContain("/now");
+    expect(settingsMenuText(chat)).toContain("Minsk");
+  });
+
+  it("help lists commands without Open-Meteo / word-pool blurb", () => {
+    const help = helpText();
+    expect(help).toContain("/now");
+    expect(help).toContain("/start");
+    expect(help).not.toMatch(/Open-Meteo|пул уровня|Утреннее сообщение/i);
   });
 
   it("paused state is reflected", () => {

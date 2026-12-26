@@ -106,7 +106,7 @@ async function handleMessage(
         await ensureBotCommands(tg);
         const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
         // Welcome without inline → attaches persistent ReplyKeyboardMarkup.
-        await tg.sendMessage(chatId, welcomeText(refreshed));
+        await tg.sendMessage(chatId, welcomeText());
         await tg.sendMessage(chatId, settingsMenuText(refreshed), {
           reply_markup: settingsKeyboard(refreshed),
         });
