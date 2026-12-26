@@ -14,7 +14,6 @@ export function formatWeatherBlock(w: WeatherSnapshot): string {
     parts.push(periods.join(" · "));
   }
 
-  parts.push(`Мин/макс ${w.minTemp}°…${w.maxTemp}°`);
   parts.push(`Осадки ${w.precipProbability}%`);
   parts.push(`Ветер ${w.windSpeed} м/с`);
 
