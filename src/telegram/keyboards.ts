@@ -11,7 +11,9 @@ import type { InlineKeyboardMarkup, ReplyKeyboardMarkup } from "./api";
 
 /** Persistent bottom-menu button labels (exact match for routing). */
 export const REPLY_BTN_SETTINGS = "⚙️ Настройки";
-export const REPLY_BTN_NOW = "📬 Прислать сейчас";
+export const REPLY_BTN_NOW = "⚡ Обновить";
+/** Legacy ReplyKeyboard label — still accepted so cached chats keep working. */
+export const REPLY_BTN_NOW_LEGACY = "📬 Прислать сейчас";
 
 export function mainMenuKeyboard(): ReplyKeyboardMarkup {
   return {

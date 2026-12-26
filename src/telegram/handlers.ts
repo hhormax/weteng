@@ -35,6 +35,7 @@ import {
   languageKeyboard,
   levelKeyboard,
   REPLY_BTN_NOW,
+  REPLY_BTN_NOW_LEGACY,
   REPLY_BTN_SETTINGS,
   settingsKeyboard,
   timeKeyboard,
@@ -51,7 +52,7 @@ export type TextAction =
 
 export function resolveReplyButton(text: string): ReplyButtonAction | null {
   if (text === REPLY_BTN_SETTINGS) return "settings";
-  if (text === REPLY_BTN_NOW) return "now";
+  if (text === REPLY_BTN_NOW || text === REPLY_BTN_NOW_LEGACY) return "now";
   return null;
 }
 
