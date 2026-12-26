@@ -1,3 +1,5 @@
+import { mainMenuKeyboard } from "./keyboards";
+
 export interface InlineKeyboardButton {
   text: string;
   callback_data?: string;
@@ -7,6 +9,47 @@ export interface InlineKeyboardButton {
 export interface InlineKeyboardMarkup {
   inline_keyboard: InlineKeyboardButton[][];
 }
+
+export interface KeyboardButton {
+  text: string;
+}
+
+export interface ReplyKeyboardMarkup {
+  keyboard: KeyboardButton[][];
+  resize_keyboard?: boolean;
+  is_persistent?: boolean;
+  one_time_keyboard?: boolean;
+  selective?: boolean;
+  input_field_placeholder?: string;
+}
+
+export type ReplyMarkup = InlineKeyboardMarkup | ReplyKeyboardMarkup;
+
+export function isInlineKeyboard(
+  markup: ReplyMarkup,
+): markup is InlineKeyboardMarkup {
+  return "inline_keyboard" in markup;
+}
+
+/** Attach persistent bottom menu unless an explicit reply_markup was provided. */
+export function resolveSendReplyMarkup(
+  reply_markup?: ReplyMarkup,
+): ReplyMarkup {
+  return reply_markup ?? mainMenuKeyboard();
+}
+
+export interface BotCommand {
+  command: string;
+  description: string;
+}
+
+/** Native Telegram Menu button commands (Bot API setMyCommands). */
+export const BOT_COMMANDS: BotCommand[] = [
+  { command: "settings", description: "Настройки бота" },
+  { command: "now", description: "Прислать дайджест сейчас" },
+  { command: "start", description: "Перезапустить бота" },
+  { command: "help", description: "Справка" },
+];
 
 export interface TelegramUser {
   id: number;
@@ -71,7 +114,7 @@ export class TelegramClient {
     chatId: number,
     text: string,
     extra: {
-      reply_markup?: InlineKeyboardMarkup;
+      reply_markup?: ReplyMarkup;
       parse_mode?: "Markdown" | "HTML";
       disable_web_page_preview?: boolean;
     } = {},
@@ -81,7 +124,7 @@ export class TelegramClient {
       text,
       parse_mode: extra.parse_mode ?? "Markdown",
       disable_web_page_preview: extra.disable_web_page_preview ?? true,
-      reply_markup: extra.reply_markup,
+      reply_markup: resolveSendReplyMarkup(extra.reply_markup),
     });
   }
 
@@ -107,6 +150,26 @@ export class TelegramClient {
       text,
       show_alert: false,
     });
+  }
+
+  setMyCommands(commands: BotCommand[] = BOT_COMMANDS) {
+    return this.call<boolean>("setMyCommands", { commands });
+  }
+}
+
+/** Idempotent setMyCommands — never throws (rate limits / transient API errors). */
+export async function ensureBotCommands(tg: TelegramClient): Promise<boolean> {
+  try {
+    await tg.setMyCommands(BOT_COMMANDS);
+    return true;
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        msg: "setMyCommands_failed",
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return false;
   }
 }
 
