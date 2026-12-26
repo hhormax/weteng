@@ -15,14 +15,20 @@ import {
 } from "../src/telegram/api";
 import {
   cityKeyboard,
+  languageKeyboard,
   levelKeyboard,
   mainMenuKeyboard,
   REPLY_BTN_NOW,
   REPLY_BTN_SETTINGS,
   settingsKeyboard,
   timeKeyboard,
+  topicKeyboard,
 } from "../src/telegram/keyboards";
-import { helpText, settingsMenuText } from "../src/messages/ru";
+import {
+  helpText,
+  languageMenuText,
+  settingsMenuText,
+} from "../src/messages/ru";
 import type { ChatSettings } from "../src/types";
 
 const chat: ChatSettings = {
@@ -33,6 +39,7 @@ const chat: ChatSettings = {
   longitude: 27.5667,
   timezone: "Europe/Minsk",
   level: "B2",
+  topic: "all",
   send_time: "08:00",
   paused: false,
   last_sent_date: null,
@@ -56,6 +63,10 @@ describe("resolveCallbackAction", () => {
       kind: "level",
       value: "B2",
     });
+    expect(resolveCallbackAction("topic:ai")).toEqual({
+      kind: "topic",
+      value: "ai",
+    });
     expect(resolveCallbackAction("time:08:30")).toEqual({
       kind: "time",
       value: "08:30",
@@ -63,6 +74,22 @@ describe("resolveCallbackAction", () => {
     expect(resolveCallbackAction("menu:settings")).toEqual({
       kind: "menu",
       value: "settings",
+    });
+    expect(resolveCallbackAction("menu:language")).toEqual({
+      kind: "menu",
+      value: "language",
+    });
+    expect(resolveCallbackAction("set:lang")).toEqual({
+      kind: "set",
+      value: "lang",
+    });
+    expect(resolveCallbackAction("lang:level")).toEqual({
+      kind: "lang",
+      value: "level",
+    });
+    expect(resolveCallbackAction("lang:topic")).toEqual({
+      kind: "lang",
+      value: "topic",
     });
   });
 });
@@ -181,19 +208,60 @@ describe("setMyCommands", () => {
 });
 
 describe("keyboards", () => {
-  it("settings keyboard has city/level/time/pause", () => {
+  it("settings keyboard has city/lang/time/pause (not top-level level)", () => {
     const kb = settingsKeyboard(chat);
-    const flat = kb.inline_keyboard.flat().map((b) => b.callback_data);
-    expect(flat).toContain("set:city");
-    expect(flat).toContain("set:level");
-    expect(flat).toContain("set:time");
-    expect(flat).toContain("set:toggle_pause");
+    const flat = kb.inline_keyboard.flat();
+    const data = flat.map((b) => b.callback_data);
+    const texts = flat.map((b) => b.text);
+    expect(data).toContain("set:city");
+    expect(data).toContain("set:lang");
+    expect(data).not.toContain("set:level");
+    expect(texts.some((t) => t.includes("Язык"))).toBe(true);
+    expect(texts.some((t) => t.includes("Уровень"))).toBe(false);
+    expect(data).toContain("set:time");
+    expect(data).toContain("set:toggle_pause");
   });
 
-  it("level keyboard marks current", () => {
+  it("language submenu has level, topic, and back to settings", () => {
+    const kb = languageKeyboard(chat);
+    const flat = kb.inline_keyboard.flat().map((b) => b.callback_data);
+    expect(flat).toContain("lang:level");
+    expect(flat).toContain("lang:topic");
+    expect(flat).toContain("menu:settings");
+  });
+
+  it("level keyboard marks current and backs to language", () => {
     const kb = levelKeyboard("B2");
-    const b2 = kb.inline_keyboard.flat().find((b) => b.callback_data === "level:B2");
+    const b2 = kb.inline_keyboard
+      .flat()
+      .find((b) => b.callback_data === "level:B2");
     expect(b2?.text).toContain("✅");
+    const back = kb.inline_keyboard
+      .flat()
+      .find((b) => b.callback_data === "menu:language");
+    expect(back?.text).toContain("Назад");
+    const mix = kb.inline_keyboard
+      .flat()
+      .find((b) => b.callback_data === "level:Mix");
+    expect(mix?.text).toContain("Микс");
+  });
+
+  it("topic keyboard lists all topics and backs to language", () => {
+    const kb = topicKeyboard("ai");
+    const flat = kb.inline_keyboard.flat();
+    const data = flat.map((b) => b.callback_data);
+    expect(data).toContain("topic:all");
+    expect(data).toContain("topic:ai");
+    expect(data).toContain("topic:tech");
+    expect(data).toContain("topic:nature");
+    expect(data).toContain("topic:science");
+    expect(data).toContain("topic:business");
+    expect(data).toContain("topic:travel");
+    expect(data).toContain("topic:everyday");
+    expect(data).toContain("topic:society");
+    expect(data).toContain("menu:language");
+    const ai = flat.find((b) => b.callback_data === "topic:ai");
+    expect(ai?.text).toContain("✅");
   });
 
   it("time keyboard has presets and custom", () => {
@@ -212,18 +280,30 @@ describe("keyboards", () => {
 });
 
 describe("Russian UI copy", () => {
-  it("settings menu mentions defaults", () => {
-    expect(settingsMenuText(chat)).toContain("B2");
-    expect(settingsMenuText(chat)).toContain("08:00");
-    expect(settingsMenuText(chat)).toContain("Minsk");
+  it("settings menu shows language summary with level and topic", () => {
+    const text = settingsMenuText(chat);
+    expect(text).toContain("B2");
+    expect(text).toContain("Все темы");
+    expect(text).toContain("Язык");
+    expect(text).toContain("08:00");
+    expect(text).toContain("Minsk");
   });
 
-  it("help is only the slash commands list", () => {
+  it("language menu shows level and topic lines", () => {
+    const themed = { ...chat, level: "Mix" as const, topic: "tech" as const };
+    const text = languageMenuText(themed);
+    expect(text).toContain("Микс");
+    expect(text).toContain("Технологии и IT");
+    expect(text).toContain("Уровень");
+    expect(text).toContain("Тема");
+  });
+
+  it("help mentions язык instead of only уровень", () => {
     const help = helpText();
     expect(help).toBe(
       [
         "/start — начать и открыть настройки",
-        "/settings — город, уровень, время, пауза",
+        "/settings — город, язык, время, пауза",
         "/now — прислать дайджест прямо сейчас",
         "/help — эта справка",
       ].join("\n"),

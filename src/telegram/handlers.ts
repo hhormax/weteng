@@ -6,6 +6,7 @@ import {
   cityNotFoundText,
   helpText,
   invalidTimeText,
+  languageMenuText,
   settingsMenuText,
 } from "../messages/ru";
 import { parseHhMm } from "../schedule/time";
@@ -13,8 +14,13 @@ import {
   DEFAULT_CITY,
   LEVELS,
   TIME_PRESETS,
+  TOPIC_LABELS,
+  TOPICS,
+  formatLevelLabel,
+  normalizeTopic,
   type AwaitingInput,
   type EnglishLevel,
+  type VocabTopic,
 } from "../types";
 import { geocodeCity } from "../weather/open-meteo";
 import {
@@ -26,11 +32,13 @@ import {
 } from "./api";
 import {
   cityKeyboard,
+  languageKeyboard,
   levelKeyboard,
   REPLY_BTN_NOW,
   REPLY_BTN_SETTINGS,
   settingsKeyboard,
   timeKeyboard,
+  topicKeyboard,
 } from "./keyboards";
 
 export type ReplyButtonAction = "settings" | "now";
@@ -202,6 +210,22 @@ async function sendNow(
   await sendDigest(env, tg, chat, { markSentDate: false });
 }
 
+async function showLanguageMenu(
+  env: Env,
+  tg: TelegramClient,
+  chatId: number,
+  messageId: number | undefined,
+): Promise<void> {
+  const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
+  await editOrSend(
+    tg,
+    chatId,
+    messageId,
+    languageMenuText(refreshed),
+    languageKeyboard(refreshed),
+  );
+}
+
 async function handleCallback(
   env: Env,
   tg: TelegramClient,
@@ -231,6 +255,36 @@ async function handleCallback(
       return;
     }
 
+    if (data === "menu:language" || data === "set:lang") {
+      await showLanguageMenu(env, tg, chatId, messageId);
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data === "lang:level") {
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        `📊 Уровень английского (сейчас *${formatLevelLabel(chat.level)}*):`,
+        levelKeyboard(chat.level),
+      );
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
+    if (data === "lang:topic") {
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        `🗂 Тема слов (сейчас *${TOPIC_LABELS[chat.topic]}*):`,
+        topicKeyboard(chat.topic),
+      );
+      await tg.answerCallbackQuery(cq.id);
+      return;
+    }
+
     if (data === "set:city") {
       await editOrSend(
         tg,
@@ -238,18 +292,6 @@ async function handleCallback(
         messageId,
         "🏙 Выбери город или введи свой:",
         cityKeyboard(),
-      );
-      await tg.answerCallbackQuery(cq.id);
-      return;
-    }
-
-    if (data === "set:level") {
-      await editOrSend(
-        tg,
-        chatId,
-        messageId,
-        `📚 Уровень английского (сейчас *${chat.level}*):`,
-        levelKeyboard(chat.level),
       );
       await tg.answerCallbackQuery(cq.id);
       return;
@@ -329,10 +371,31 @@ async function handleCallback(
         tg,
         chatId,
         messageId,
-        `✅ Уровень: *${level}*`,
-        settingsKeyboard(updated),
+        languageMenuText(updated),
+        languageKeyboard(updated),
       );
-      await tg.answerCallbackQuery(cq.id, level);
+      await tg.answerCallbackQuery(cq.id, formatLevelLabel(level));
+      return;
+    }
+
+    if (data.startsWith("topic:")) {
+      const topic = normalizeTopic(data.slice("topic:".length));
+      if (!(TOPICS as readonly string[]).includes(data.slice("topic:".length))) {
+        await tg.answerCallbackQuery(cq.id, "Неизвестная тема");
+        return;
+      }
+      const updated = await updateChat(env.DB, chatId, {
+        topic: topic as VocabTopic,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        languageMenuText(updated),
+        languageKeyboard(updated),
+      );
+      await tg.answerCallbackQuery(cq.id, TOPIC_LABELS[updated.topic]);
       return;
     }
 

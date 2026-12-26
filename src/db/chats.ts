@@ -3,11 +3,14 @@ import type {
   ChatSettings,
   EnglishLevel,
   GeoCity,
+  VocabTopic,
 } from "../types";
 import {
   DEFAULT_CITY,
   DEFAULT_LEVEL,
   DEFAULT_SEND_TIME,
+  DEFAULT_TOPIC,
+  normalizeTopic,
 } from "../types";
 
 interface ChatRow {
@@ -18,6 +21,7 @@ interface ChatRow {
   longitude: number;
   timezone: string;
   level: string;
+  topic?: string | null;
   send_time: string;
   paused: number;
   last_sent_date: string | null;
@@ -26,7 +30,7 @@ interface ChatRow {
   updated_at: string;
 }
 
-function mapRow(row: ChatRow): ChatSettings {
+export function mapRow(row: ChatRow): ChatSettings {
   return {
     chat_id: row.chat_id,
     city_name: row.city_name,
@@ -35,6 +39,7 @@ function mapRow(row: ChatRow): ChatSettings {
     longitude: row.longitude,
     timezone: row.timezone,
     level: row.level as EnglishLevel,
+    topic: normalizeTopic(row.topic),
     send_time: row.send_time,
     paused: row.paused === 1,
     last_sent_date: row.last_sent_date,
@@ -66,8 +71,8 @@ export async function ensureChat(
     .prepare(
       `INSERT INTO chats (
         chat_id, city_name, country, latitude, longitude, timezone,
-        level, send_time, paused
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        level, topic, send_time, paused
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     )
     .bind(
       chatId,
@@ -77,6 +82,7 @@ export async function ensureChat(
       DEFAULT_CITY.longitude,
       DEFAULT_CITY.timezone,
       DEFAULT_LEVEL,
+      DEFAULT_TOPIC,
       DEFAULT_SEND_TIME,
     )
     .run();
@@ -92,6 +98,7 @@ export async function updateChat(
   patch: Partial<{
     city: GeoCity;
     level: EnglishLevel;
+    topic: VocabTopic;
     send_time: string;
     paused: boolean;
     last_sent_date: string | null;
@@ -121,6 +128,10 @@ export async function updateChat(
   if (patch.level !== undefined) {
     sets.push("level = ?");
     values.push(patch.level);
+  }
+  if (patch.topic !== undefined) {
+    sets.push("topic = ?");
+    values.push(normalizeTopic(patch.topic));
   }
   if (patch.send_time !== undefined) {
     sets.push("send_time = ?");
@@ -190,11 +201,39 @@ export async function markWordsSent(
   await db.batch(stmts);
 }
 
+/**
+ * Clear seen-word history for a selection pool.
+ * When `wordIds` is provided, only those IDs are cleared (topic-scoped reset).
+ * Otherwise falls back to level-wide clear (Mix → all for chat).
+ */
 export async function clearSentWords(
   db: D1Database,
   chatId: number,
   level: EnglishLevel,
+  wordIds?: ReadonlySet<string> | readonly string[],
 ): Promise<void> {
+  const ids = wordIds
+    ? Array.isArray(wordIds)
+      ? wordIds
+      : [...wordIds]
+    : null;
+
+  if (ids && ids.length > 0) {
+    // D1 has a bind limit; chunk deletes.
+    const chunkSize = 40;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => "?").join(", ");
+      await db
+        .prepare(
+          `DELETE FROM sent_words WHERE chat_id = ? AND word_id IN (${placeholders})`,
+        )
+        .bind(chatId, ...chunk)
+        .run();
+    }
+    return;
+  }
+
   if (level === "Mix") {
     await db
       .prepare("DELETE FROM sent_words WHERE chat_id = ?")
@@ -207,4 +246,3 @@ export async function clearSentWords(
       .run();
   }
 }
-

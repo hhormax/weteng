@@ -1,31 +1,78 @@
-import type { EnglishLevel, VocabWord } from "../types";
+import type {
+  EnglishLevel,
+  VocabTopic,
+  VocabTopicTag,
+  VocabWord,
+} from "../types";
+import { TOPIC_LABELS } from "../types";
 import { VOCAB_DATASET } from "./dataset";
 
-export function wordsForLevel(level: EnglishLevel): VocabWord[] {
-  if (level === "Mix") {
-    return [...VOCAB_DATASET];
+export interface VocabFilter {
+  level: EnglishLevel;
+  topic: VocabTopic;
+}
+
+/**
+ * Build the selection pool for (level, topic).
+ * If the exact (level, topic) combo has fewer than `minPool` words and level
+ * is specific, widen to all levels within the same topic so digests can
+ * always return enough words.
+ */
+export function wordsForFilter(
+  filter: VocabFilter,
+  minPool = 3,
+): { words: VocabWord[]; widenedLevel: boolean } {
+  const exact = filterWords(filter.level, filter.topic);
+  if (
+    exact.length < minPool &&
+    filter.level !== "Mix" &&
+    filter.topic !== "all"
+  ) {
+    return { words: filterWords("Mix", filter.topic), widenedLevel: true };
   }
-  return VOCAB_DATASET.filter((w) => w.level === level);
+  // Also widen when topic=all but specific level pool is somehow tiny
+  if (exact.length < minPool && filter.level !== "Mix") {
+    return { words: filterWords("Mix", filter.topic), widenedLevel: true };
+  }
+  return { words: exact, widenedLevel: false };
+}
+
+function filterWords(level: EnglishLevel, topic: VocabTopic): VocabWord[] {
+  return VOCAB_DATASET.filter((w) => {
+    const levelOk = level === "Mix" || w.level === level;
+    const topicOk = topic === "all" || w.topic === topic;
+    return levelOk && topicOk;
+  });
+}
+
+/** @deprecated Prefer wordsForFilter — kept for callers/tests that only care about level. */
+export function wordsForLevel(level: EnglishLevel): VocabWord[] {
+  return wordsForFilter({ level, topic: "all" }).words;
 }
 
 /**
  * Pick up to `count` words that haven't been sent yet.
- * When the pool is exhausted, reset and start over (caller clears sent history).
+ * When fewer than `count` unseen remain, signal exhaustion so the caller can
+ * reset seen history for this pool and retry.
  */
 export function selectVocabulary(
-  level: EnglishLevel,
+  filter: VocabFilter | EnglishLevel,
   sentIds: ReadonlySet<string>,
   count = 3,
-): { words: VocabWord[]; exhausted: boolean } {
-  const pool = wordsForLevel(level);
+): { words: VocabWord[]; exhausted: boolean; pool: VocabWord[] } {
+  const normalized: VocabFilter =
+    typeof filter === "string" ? { level: filter, topic: "all" } : filter;
+
+  const { words: pool } = wordsForFilter(normalized, count);
   if (pool.length === 0) {
-    return { words: [], exhausted: true };
+    return { words: [], exhausted: true, pool };
   }
 
   let available = pool.filter((w) => !sentIds.has(w.id));
   let exhausted = false;
 
-  if (available.length === 0) {
+  // Reset when fewer than `count` unseen remain (requirement: < 3).
+  if (available.length < count) {
     exhausted = true;
     available = [...pool];
   }
@@ -38,13 +85,21 @@ export function selectVocabulary(
     selected.push(remaining.splice(idx, 1)[0]!);
   }
 
-  return { words: selected, exhausted };
+  return { words: selected, exhausted, pool };
 }
 
-export function formatVocabBlock(words: VocabWord[]): string {
+export function formatVocabBlock(
+  words: VocabWord[],
+  topic: VocabTopic = "all",
+): string {
   if (words.length === 0) {
     return "📚 *Слова:* сегодня пул пуст.";
   }
+
+  const title =
+    topic === "all"
+      ? "📚 *Слова дня*"
+      : `📚 *Слова дня* · ${escapeMarkdown(TOPIC_LABELS[topic])}`;
 
   const lines = words.map((w, i) => {
     return [
@@ -55,7 +110,7 @@ export function formatVocabBlock(words: VocabWord[]): string {
     ].join("\n");
   });
 
-  return `📚 *Слова дня*\n\n${lines.join("\n\n")}`;
+  return `${title}\n\n${lines.join("\n\n")}`;
 }
 
 /** Escape Telegram MarkdownV2 special chars for legacy Markdown we use carefully. */
@@ -68,6 +123,49 @@ export function countByLevel(): Record<Exclude<EnglishLevel, "Mix">, number> {
   const counts = { A2: 0, B1: 0, B2: 0, C1: 0 };
   for (const w of VOCAB_DATASET) {
     counts[w.level] += 1;
+  }
+  return counts;
+}
+
+export function countByTopic(): Record<VocabTopicTag, number> {
+  const counts: Record<VocabTopicTag, number> = {
+    ai: 0,
+    tech: 0,
+    nature: 0,
+    science: 0,
+    business: 0,
+    travel: 0,
+    everyday: 0,
+    society: 0,
+  };
+  for (const w of VOCAB_DATASET) {
+    counts[w.topic] += 1;
+  }
+  return counts;
+}
+
+export function countByLevelAndTopic(): Record<
+  Exclude<EnglishLevel, "Mix">,
+  Record<VocabTopicTag, number>
+> {
+  const empty = (): Record<VocabTopicTag, number> => ({
+    ai: 0,
+    tech: 0,
+    nature: 0,
+    science: 0,
+    business: 0,
+    travel: 0,
+    everyday: 0,
+    society: 0,
+  });
+  const counts = {
+    A2: empty(),
+    B1: empty(),
+    B2: empty(),
+    C1: empty(),
+  };
+  for (const w of VOCAB_DATASET) {
+    counts[w.level][w.topic] += 1;
   }
   return counts;
 }

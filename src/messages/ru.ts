@@ -1,4 +1,9 @@
 import type { ChatSettings } from "../types";
+import {
+  TOPIC_LABELS,
+  formatLanguageSummary,
+  formatLevelLabel,
+} from "../types";
 
 export function settingsSummary(chat: ChatSettings): string {
   const status = chat.paused ? "⏸ на паузе" : "✅ активна";
@@ -8,7 +13,7 @@ export function settingsSummary(chat: ChatSettings): string {
   return [
     `🏙 Город: *${escape(loc)}*`,
     `🗺 Часовой пояс: \`${chat.timezone}\``,
-    `📚 Уровень: *${chat.level}*`,
+    `📚 Язык: *${escape(formatLanguageSummary(chat.level, chat.topic))}*`,
     `⏰ Время: *${chat.send_time}* (местное)`,
     `Статус: ${status}`,
   ].join("\n");
@@ -18,10 +23,21 @@ export function settingsMenuText(chat: ChatSettings): string {
   return ["⚙️ *Настройки*", "", settingsSummary(chat)].join("\n");
 }
 
+export function languageMenuText(chat: ChatSettings): string {
+  return [
+    "📚 *Язык*",
+    "",
+    `📊 Уровень: *${escape(formatLevelLabel(chat.level))}*`,
+    `🗂 Тема: *${escape(TOPIC_LABELS[chat.topic])}*`,
+    "",
+    "Выбери, что настроить:",
+  ].join("\n");
+}
+
 export function helpText(): string {
   return [
     "/start — начать и открыть настройки",
-    "/settings — город, уровень, время, пауза",
+    "/settings — город, язык, время, пауза",
     "/now — прислать дайджест прямо сейчас",
     "/help — эта справка",
   ].join("\n");
