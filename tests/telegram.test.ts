@@ -20,6 +20,7 @@ import {
   levelKeyboard,
   mainMenuKeyboard,
   REPLY_BTN_NOW,
+  REPLY_BTN_NOW_LEGACY,
   REPLY_BTN_SETTINGS,
   settingsKeyboard,
   timeKeyboard,
@@ -134,6 +135,7 @@ describe("reply button routing", () => {
   it("maps button labels to settings/now", () => {
     expect(resolveReplyButton(REPLY_BTN_SETTINGS)).toBe("settings");
     expect(resolveReplyButton(REPLY_BTN_NOW)).toBe("now");
+    expect(resolveReplyButton(REPLY_BTN_NOW_LEGACY)).toBe("now");
     expect(resolveReplyButton("random")).toBeNull();
     expect(resolveReplyButton("/settings")).toBeNull();
   });
@@ -144,6 +146,10 @@ describe("reply button routing", () => {
       action: "settings",
     });
     expect(resolveTextAction(REPLY_BTN_NOW, "custom_time")).toEqual({
+      type: "reply_button",
+      action: "now",
+    });
+    expect(resolveTextAction(REPLY_BTN_NOW_LEGACY, "city")).toEqual({
       type: "reply_button",
       action: "now",
     });

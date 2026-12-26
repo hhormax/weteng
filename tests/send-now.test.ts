@@ -6,7 +6,10 @@ vi.mock("../src/digest", () => ({
 
 import { handleUpdate } from "../src/telegram/handlers";
 import { sendDigest } from "../src/digest";
-import { REPLY_BTN_NOW } from "../src/telegram/keyboards";
+import {
+  REPLY_BTN_NOW,
+  REPLY_BTN_NOW_LEGACY,
+} from "../src/telegram/keyboards";
 
 const chatRow = {
   chat_id: 42,
@@ -114,7 +117,7 @@ describe("immediate digest has no placeholder chat message", () => {
     });
   });
 
-  it("reply button «Прислать сейчас» sends digest only — no placeholder", async () => {
+  it("reply button «⚡ Обновить» sends digest only — no placeholder", async () => {
     await handleUpdate(env, {
       update_id: 2,
       message: {
@@ -127,6 +130,24 @@ describe("immediate digest has no placeholder chat message", () => {
 
     expect(chatMessages().some((t) => t.includes("Собираю"))).toBe(false);
     expect(vi.mocked(sendDigest)).toHaveBeenCalledTimes(1);
+  });
+
+  it("legacy reply button «📬 Прислать сейчас» still triggers digest", async () => {
+    await handleUpdate(env, {
+      update_id: 21,
+      message: {
+        message_id: 21,
+        chat: { id: 42, type: "private" },
+        date: 0,
+        text: REPLY_BTN_NOW_LEGACY,
+      },
+    });
+
+    expect(chatMessages().some((t) => t.includes("Собираю"))).toBe(false);
+    expect(vi.mocked(sendDigest)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(sendDigest).mock.calls[0][3]).toEqual({
+      markSentDate: false,
+    });
   });
 
   it("inline cmd:now answers callback and digests — no placeholder chat message", async () => {
