@@ -37,7 +37,6 @@ describe("formatWeatherBlock", () => {
       [
         "☁️ *Minsk* · пасмурно, *3°C*",
         "Утро 3° · День 3° · Вечер 2°",
-        "Мин/макс 1°…3°",
         "Осадки 0%",
         "Ветер 2 м/с",
         "Влажность 82%",
@@ -72,10 +71,11 @@ describe("formatWeatherBlock", () => {
       dayTemp: null,
       eveningTemp: null,
     });
-    expect(text).toContain("Мин/макс 1°…3°");
+    expect(text).not.toContain("Мин/макс");
     expect(text).not.toContain("Утро");
     expect(text).not.toContain("День");
     expect(text).not.toContain("Вечер");
+    expect(text).toContain("Осадки 0%");
   });
 
   it("omits humidity line when missing", () => {
