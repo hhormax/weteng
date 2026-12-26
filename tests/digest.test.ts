@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe("buildDigestMessage header", () => {
-  it("starts with bold local date only — no emoji, no Утренний дайджест", async () => {
+  it("starts with bold DD.MM.YYYY date only — ISO kept for last_sent_date", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-26T06:00:00Z"));
 
@@ -70,7 +70,8 @@ describe("buildDigestMessage header", () => {
     const { text, localDate } = await buildDigestMessage(env, chat);
 
     expect(localDate).toBe("2026-12-26");
-    expect(text.split("\n")[0]).toBe("*2026-12-26*");
+    expect(text.split("\n")[0]).toBe("*26.12.2026*");
+    expect(text).not.toContain("*2026-12-26*");
     expect(text).not.toContain("☀️");
     expect(text).not.toContain("Утренний дайджест");
   });
