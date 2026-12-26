@@ -1,10 +1,5 @@
 import type { ChatSettings } from "../types";
 
-/** Minimal first /start message — attaches ReplyKeyboardMarkup (no inline). */
-export function welcomeText(): string {
-  return "Привет! Выбирай настройки ниже 👇";
-}
-
 export function settingsSummary(chat: ChatSettings): string {
   const status = chat.paused ? "⏸ на паузе" : "✅ активна";
   const loc = chat.country
@@ -25,8 +20,6 @@ export function settingsMenuText(chat: ChatSettings): string {
 
 export function helpText(): string {
   return [
-    "*Команды weteng*",
-    "",
     "/start — начать и открыть настройки",
     "/settings — город, уровень, время, пауза",
     "/now — прислать дайджест прямо сейчас",

@@ -7,7 +7,6 @@ import {
   helpText,
   invalidTimeText,
   settingsMenuText,
-  welcomeText,
 } from "../messages/ru";
 import { parseHhMm } from "../schedule/time";
 import {
@@ -104,12 +103,7 @@ async function handleMessage(
       case "/start": {
         // Native Menu button — best-effort; never fail /start on rate limits.
         await ensureBotCommands(tg);
-        const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
-        // Welcome without inline → attaches persistent ReplyKeyboardMarkup.
-        await tg.sendMessage(chatId, welcomeText());
-        await tg.sendMessage(chatId, settingsMenuText(refreshed), {
-          reply_markup: settingsKeyboard(refreshed),
-        });
+        await openSettings(env, tg, chatId);
         return;
       }
       case "/settings": {
