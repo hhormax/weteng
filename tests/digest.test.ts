@@ -51,6 +51,7 @@ const weather: WeatherSnapshot = {
   maxTemp: 7,
   precipProbability: 40,
   windSpeed: 3.5,
+  humidity: 82,
 };
 
 afterEach(() => {

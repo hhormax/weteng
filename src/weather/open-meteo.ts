@@ -18,6 +18,7 @@ interface ForecastResponse {
     apparent_temperature: number;
     weather_code: number;
     wind_speed_10m: number;
+    relative_humidity_2m?: number | null;
   };
   daily: {
     temperature_2m_max: number[];
@@ -64,7 +65,7 @@ export async function fetchWeather(
   url.searchParams.set("timezone", city.timezone);
   url.searchParams.set(
     "current",
-    "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
+    "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m",
   );
   url.searchParams.set(
     "daily",
@@ -102,6 +103,10 @@ export async function fetchWeather(
     maxTemp: Math.round(data.daily.temperature_2m_max[0] ?? data.current.temperature_2m),
     precipProbability: Math.round(data.daily.precipitation_probability_max[0] ?? 0),
     windSpeed: Math.round(data.current.wind_speed_10m * 10) / 10,
+    humidity:
+      data.current.relative_humidity_2m == null
+        ? null
+        : Math.round(data.current.relative_humidity_2m),
   };
 }
 

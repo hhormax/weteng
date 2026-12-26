@@ -1,28 +1,26 @@
 import type { WeatherSnapshot } from "../types";
 
 export function formatWeatherBlock(w: WeatherSnapshot): string {
-  const location = w.country
-    ? `${w.cityName}, ${w.country}`
-    : w.cityName;
-
   const parts = [
-    `🌤 *Погода — ${escapeMd(location)}*`,
-    `${w.conditionEmoji} ${escapeMd(w.conditionText)}`,
-    `Сейчас: *${w.currentTemp}°C* (ощущается как ${w.feelsLike}°C)`,
+    `${w.conditionEmoji} *${escapeMd(w.cityName)}* · ${escapeMd(w.conditionText)}, *${w.currentTemp}°C*`,
   ];
 
   const periods: string[] = [];
-  if (w.morningTemp !== null) periods.push(`утро ${w.morningTemp}°`);
-  if (w.dayTemp !== null) periods.push(`день ${w.dayTemp}°`);
-  if (w.eveningTemp !== null) periods.push(`вечер ${w.eveningTemp}°`);
+  if (w.morningTemp !== null) periods.push(`Утро ${w.morningTemp}°`);
+  if (w.dayTemp !== null) periods.push(`День ${w.dayTemp}°`);
+  if (w.eveningTemp !== null) periods.push(`Вечер ${w.eveningTemp}°`);
 
   if (periods.length > 0) {
     parts.push(periods.join(" · "));
   }
 
-  parts.push(`Мин/макс: ${w.minTemp}° / ${w.maxTemp}°`);
-  parts.push(`🌧 Осадки: ${w.precipProbability}%`);
-  parts.push(`💨 Ветер: ${w.windSpeed} м/с`);
+  parts.push(`Мин/макс ${w.minTemp}°…${w.maxTemp}°`);
+  parts.push(`Осадки ${w.precipProbability}%`);
+  parts.push(`Ветер ${w.windSpeed} м/с`);
+
+  if (w.humidity !== null) {
+    parts.push(`Влажность ${w.humidity}%`);
+  }
 
   return parts.join("\n");
 }

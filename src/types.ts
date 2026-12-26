@@ -72,6 +72,8 @@ export interface WeatherSnapshot {
   maxTemp: number;
   precipProbability: number;
   windSpeed: number;
+  /** Relative humidity %; null if Open-Meteo omitted it. */
+  humidity: number | null;
 }
 
 export const DEFAULT_CITY: GeoCity = {
