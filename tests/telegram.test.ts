@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  handleUpdate,
   parseCommand,
   resolveCallbackAction,
   resolveReplyButton,
@@ -40,6 +41,7 @@ const chat: ChatSettings = {
   timezone: "Europe/Minsk",
   level: "B2",
   topic: "all",
+  show_examples: true,
   send_time: "08:00",
   paused: false,
   last_sent_date: null,
@@ -90,6 +92,10 @@ describe("resolveCallbackAction", () => {
     expect(resolveCallbackAction("lang:topic")).toEqual({
       kind: "lang",
       value: "topic",
+    });
+    expect(resolveCallbackAction("lang:toggle_examples")).toEqual({
+      kind: "lang",
+      value: "toggle_examples",
     });
   });
 });
@@ -222,12 +228,21 @@ describe("keyboards", () => {
     expect(data).toContain("set:toggle_pause");
   });
 
-  it("language submenu has level, topic, and back to settings", () => {
+  it("language submenu has level, topic, examples toggle, and back", () => {
     const kb = languageKeyboard(chat);
-    const flat = kb.inline_keyboard.flat().map((b) => b.callback_data);
-    expect(flat).toContain("lang:level");
-    expect(flat).toContain("lang:topic");
-    expect(flat).toContain("menu:settings");
+    const flat = kb.inline_keyboard.flat();
+    const data = flat.map((b) => b.callback_data);
+    const texts = flat.map((b) => b.text);
+    expect(data).toContain("lang:level");
+    expect(data).toContain("lang:topic");
+    expect(data).toContain("lang:toggle_examples");
+    expect(data).toContain("menu:settings");
+    expect(texts).toContain("💬 Примеры: вкл");
+
+    const off = languageKeyboard({ ...chat, show_examples: false });
+    expect(off.inline_keyboard.flat().map((b) => b.text)).toContain(
+      "💬 Примеры: выкл",
+    );
   });
 
   it("level keyboard marks current and backs to language", () => {
@@ -280,22 +295,31 @@ describe("keyboards", () => {
 });
 
 describe("Russian UI copy", () => {
-  it("settings menu shows language summary with level and topic", () => {
+  it("settings menu shows language summary with level, topic, examples", () => {
     const text = settingsMenuText(chat);
     expect(text).toContain("B2");
     expect(text).toContain("Все темы");
     expect(text).toContain("Язык");
+    expect(text).toContain("примеры вкл");
     expect(text).toContain("08:00");
     expect(text).toContain("Minsk");
+
+    const off = settingsMenuText({ ...chat, show_examples: false });
+    expect(off).toContain("примеры выкл");
   });
 
-  it("language menu shows level and topic lines", () => {
+  it("language menu shows level, topic, and examples lines", () => {
     const themed = { ...chat, level: "Mix" as const, topic: "tech" as const };
     const text = languageMenuText(themed);
     expect(text).toContain("Микс");
     expect(text).toContain("Технологии и IT");
     expect(text).toContain("Уровень");
     expect(text).toContain("Тема");
+    expect(text).toContain("Примеры");
+    expect(text).toContain("вкл");
+
+    const off = languageMenuText({ ...themed, show_examples: false });
+    expect(off).toContain("выкл");
   });
 
   it("help mentions язык instead of only уровень", () => {
@@ -324,5 +348,131 @@ describe("timingSafeEqual", () => {
     expect(timingSafeEqual("abc", "abc")).toBe(true);
     expect(timingSafeEqual("abc", "abd")).toBe(false);
     expect(timingSafeEqual("abc", "ab")).toBe(false);
+  });
+});
+
+describe("lang:toggle_examples callback", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("flips show_examples in D1 and refreshes language submenu", async () => {
+    let storedShowExamples = 1;
+    const runs: Array<{ sql: string; binds: unknown[] }> = [];
+
+    const row = () => ({
+      chat_id: 99,
+      city_name: "Minsk",
+      country: "Belarus",
+      latitude: 53.9,
+      longitude: 27.5667,
+      timezone: "Europe/Minsk",
+      level: "B2",
+      topic: "all",
+      show_examples: storedShowExamples,
+      send_time: "08:00",
+      paused: 0,
+      last_sent_date: null,
+      awaiting: null,
+      created_at: "2026-01-01",
+      updated_at: "2026-01-01",
+    });
+
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...binds: unknown[]) {
+            return {
+              async first() {
+                if (sql.includes("SELECT * FROM chats")) return row();
+                return null;
+              },
+              async run() {
+                runs.push({ sql, binds });
+                if (
+                  sql.includes("UPDATE chats SET") &&
+                  sql.includes("show_examples = ?")
+                ) {
+                  storedShowExamples = Number(binds[0]);
+                }
+                return { success: true };
+              },
+              async all() {
+                return { results: [] };
+              },
+            };
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    } as unknown as D1Database;
+
+    const telegramCalls: Array<{ url: string; body: Record<string, unknown> }> =
+      [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        telegramCalls.push({ url, body });
+        return {
+          json: async () => ({ ok: true, result: true }),
+        };
+      }),
+    );
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: "TEST_TOKEN",
+      DB: db,
+    } as unknown as Env;
+
+    await handleUpdate(env, {
+      update_id: 1,
+      callback_query: {
+        id: "cq1",
+        from: { id: 1, is_bot: false, first_name: "T" },
+        message: {
+          message_id: 50,
+          chat: { id: 99, type: "private" },
+          date: 0,
+        },
+        data: "lang:toggle_examples",
+      },
+    });
+
+    expect(
+      runs.some(
+        (r) =>
+          r.sql.includes("show_examples = ?") && r.binds.includes(0),
+      ),
+    ).toBe(true);
+    expect(storedShowExamples).toBe(0);
+
+    const edit = telegramCalls.find((c) =>
+      c.url.includes("editMessageText"),
+    );
+    expect(edit).toBeTruthy();
+    expect(String(edit!.body.text)).toContain("выкл");
+    const markup = edit!.body.reply_markup as {
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+    };
+    const flat = markup.inline_keyboard.flat();
+    expect(
+      flat.some(
+        (b) =>
+          b.callback_data === "lang:toggle_examples" &&
+          b.text === "💬 Примеры: выкл",
+      ),
+    ).toBe(true);
+
+    const answer = telegramCalls.find((c) =>
+      c.url.includes("answerCallbackQuery"),
+    );
+    expect(answer?.body.text).toBe("Примеры: выкл");
   });
 });

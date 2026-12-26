@@ -285,6 +285,25 @@ async function handleCallback(
       return;
     }
 
+    if (data === "lang:toggle_examples") {
+      const updated = await updateChat(env.DB, chatId, {
+        show_examples: !chat.show_examples,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        languageMenuText(updated),
+        languageKeyboard(updated),
+      );
+      await tg.answerCallbackQuery(
+        cq.id,
+        updated.show_examples ? "Примеры: вкл" : "Примеры: выкл",
+      );
+      return;
+    }
+
     if (data === "set:city") {
       await editOrSend(
         tg,

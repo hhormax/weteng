@@ -9,7 +9,9 @@ import {
   DEFAULT_CITY,
   DEFAULT_LEVEL,
   DEFAULT_SEND_TIME,
+  DEFAULT_SHOW_EXAMPLES,
   DEFAULT_TOPIC,
+  normalizeShowExamples,
   normalizeTopic,
 } from "../types";
 
@@ -22,6 +24,7 @@ interface ChatRow {
   timezone: string;
   level: string;
   topic?: string | null;
+  show_examples?: number | null;
   send_time: string;
   paused: number;
   last_sent_date: string | null;
@@ -40,6 +43,7 @@ export function mapRow(row: ChatRow): ChatSettings {
     timezone: row.timezone,
     level: row.level as EnglishLevel,
     topic: normalizeTopic(row.topic),
+    show_examples: normalizeShowExamples(row.show_examples),
     send_time: row.send_time,
     paused: row.paused === 1,
     last_sent_date: row.last_sent_date,
@@ -71,8 +75,8 @@ export async function ensureChat(
     .prepare(
       `INSERT INTO chats (
         chat_id, city_name, country, latitude, longitude, timezone,
-        level, topic, send_time, paused
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        level, topic, show_examples, send_time, paused
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     )
     .bind(
       chatId,
@@ -83,6 +87,7 @@ export async function ensureChat(
       DEFAULT_CITY.timezone,
       DEFAULT_LEVEL,
       DEFAULT_TOPIC,
+      DEFAULT_SHOW_EXAMPLES ? 1 : 0,
       DEFAULT_SEND_TIME,
     )
     .run();
@@ -99,6 +104,7 @@ export async function updateChat(
     city: GeoCity;
     level: EnglishLevel;
     topic: VocabTopic;
+    show_examples: boolean;
     send_time: string;
     paused: boolean;
     last_sent_date: string | null;
@@ -132,6 +138,10 @@ export async function updateChat(
   if (patch.topic !== undefined) {
     sets.push("topic = ?");
     values.push(normalizeTopic(patch.topic));
+  }
+  if (patch.show_examples !== undefined) {
+    sets.push("show_examples = ?");
+    values.push(patch.show_examples ? 1 : 0);
   }
   if (patch.send_time !== undefined) {
     sets.push("send_time = ?");

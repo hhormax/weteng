@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mapRow } from "../src/db/chats";
-import { normalizeTopic } from "../src/types";
+import { normalizeShowExamples, normalizeTopic } from "../src/types";
 
 describe("normalizeTopic", () => {
   it("keeps known topics", () => {
@@ -17,7 +17,21 @@ describe("normalizeTopic", () => {
   });
 });
 
-describe("mapRow topic backwards compatibility", () => {
+describe("normalizeShowExamples", () => {
+  it("defaults missing/null to true", () => {
+    expect(normalizeShowExamples(undefined)).toBe(true);
+    expect(normalizeShowExamples(null)).toBe(true);
+  });
+
+  it("treats 0 as false and non-zero as true", () => {
+    expect(normalizeShowExamples(0)).toBe(false);
+    expect(normalizeShowExamples(1)).toBe(true);
+    expect(normalizeShowExamples(false)).toBe(false);
+    expect(normalizeShowExamples(true)).toBe(true);
+  });
+});
+
+describe("mapRow topic / show_examples backwards compatibility", () => {
   const base = {
     chat_id: 42,
     city_name: "Minsk",
@@ -47,12 +61,23 @@ describe("mapRow topic backwards compatibility", () => {
   it("preserves a valid topic", () => {
     expect(mapRow({ ...base, topic: "nature" }).topic).toBe("nature");
   });
+
+  it("defaults missing/null show_examples to true", () => {
+    expect(mapRow({ ...base }).show_examples).toBe(true);
+    expect(mapRow({ ...base, show_examples: null }).show_examples).toBe(true);
+  });
+
+  it("maps show_examples 0/1", () => {
+    expect(mapRow({ ...base, show_examples: 0 }).show_examples).toBe(false);
+    expect(mapRow({ ...base, show_examples: 1 }).show_examples).toBe(true);
+  });
 });
 
-describe("updateChat topic persistence (mock D1)", () => {
-  it("writes topic in UPDATE and INSERT defaults", async () => {
+describe("updateChat topic / show_examples persistence (mock D1)", () => {
+  it("writes topic and show_examples in UPDATE and INSERT defaults", async () => {
     const runs: Array<{ sql: string; binds: unknown[] }> = [];
     let storedTopic: string | undefined;
+    let storedShowExamples: number | undefined;
 
     const db = {
       prepare(sql: string) {
@@ -74,6 +99,7 @@ describe("updateChat topic persistence (mock D1)", () => {
                     timezone: "Europe/Minsk",
                     level: "B2",
                     topic: storedTopic,
+                    show_examples: storedShowExamples ?? 1,
                     send_time: "08:00",
                     paused: 0,
                     last_sent_date: null,
@@ -87,10 +113,18 @@ describe("updateChat topic persistence (mock D1)", () => {
               async run() {
                 runs.push({ sql, binds });
                 if (sql.includes("INSERT INTO chats")) {
+                  // binds: chatId, city…timezone, level, topic, show_examples, send_time
                   storedTopic = String(binds[7] ?? "all");
+                  storedShowExamples = Number(binds[8] ?? 1);
                 }
                 if (sql.includes("UPDATE chats SET") && sql.includes("topic = ?")) {
                   storedTopic = String(binds[0]);
+                }
+                if (
+                  sql.includes("UPDATE chats SET") &&
+                  sql.includes("show_examples = ?")
+                ) {
+                  storedShowExamples = Number(binds[0]);
                 }
                 return { success: true };
               },
@@ -108,17 +142,30 @@ describe("updateChat topic persistence (mock D1)", () => {
 
     const { ensureChat, updateChat } = await import("../src/db/chats");
 
-    // First ensure creates with default topic
+    // First ensure creates with default topic + show_examples
     const created = await ensureChat(db, 7);
     expect(created.topic).toBe("all");
+    expect(created.show_examples).toBe(true);
     expect(runs.some((r) => r.sql.includes("INSERT INTO chats"))).toBe(true);
-    expect(runs.find((r) => r.sql.includes("INSERT"))!.binds).toContain("all");
+    const insert = runs.find((r) => r.sql.includes("INSERT"))!;
+    expect(insert.binds).toContain("all");
+    expect(insert.binds).toContain(1);
+    expect(insert.sql).toContain("show_examples");
 
     const updated = await updateChat(db, 7, { topic: "ai" });
     expect(updated.topic).toBe("ai");
     expect(
       runs.some(
         (r) => r.sql.includes("topic = ?") && r.binds.includes("ai"),
+      ),
+    ).toBe(true);
+
+    const toggled = await updateChat(db, 7, { show_examples: false });
+    expect(toggled.show_examples).toBe(false);
+    expect(
+      runs.some(
+        (r) =>
+          r.sql.includes("show_examples = ?") && r.binds.includes(0),
       ),
     ).toBe(true);
   });

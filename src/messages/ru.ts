@@ -5,6 +5,10 @@ import {
   formatLevelLabel,
 } from "../types";
 
+export function examplesLabel(on: boolean): string {
+  return on ? "вкл" : "выкл";
+}
+
 export function settingsSummary(chat: ChatSettings): string {
   const status = chat.paused ? "⏸ на паузе" : "✅ активна";
   const loc = chat.country
@@ -13,7 +17,7 @@ export function settingsSummary(chat: ChatSettings): string {
   return [
     `🏙 Город: *${escape(loc)}*`,
     `🗺 Часовой пояс: \`${chat.timezone}\``,
-    `📚 Язык: *${escape(formatLanguageSummary(chat.level, chat.topic))}*`,
+    `📚 Язык: *${escape(formatLanguageSummary(chat.level, chat.topic))}* · примеры ${examplesLabel(chat.show_examples)}`,
     `⏰ Время: *${chat.send_time}* (местное)`,
     `Статус: ${status}`,
   ].join("\n");
@@ -29,6 +33,7 @@ export function languageMenuText(chat: ChatSettings): string {
     "",
     `📊 Уровень: *${escape(formatLevelLabel(chat.level))}*`,
     `🗂 Тема: *${escape(TOPIC_LABELS[chat.topic])}*`,
+    `💬 Примеры: *${examplesLabel(chat.show_examples)}*`,
     "",
     "Выбери, что настроить:",
   ].join("\n");

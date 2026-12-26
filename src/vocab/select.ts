@@ -91,6 +91,7 @@ export function selectVocabulary(
 export function formatVocabBlock(
   words: VocabWord[],
   topic: VocabTopic = "all",
+  showExamples = true,
 ): string {
   if (words.length === 0) {
     return "📚 *Слова:* сегодня пул пуст.";
@@ -102,9 +103,11 @@ export function formatVocabBlock(
       : `📚 *Слова дня* · ${escapeMarkdown(TOPIC_LABELS[topic])}`;
 
   const lines = words.map((w, i) => {
+    // Translation immediately after IPA on the same line; POS at end.
+    const header = `*${i + 1}. ${escapeMarkdown(w.word)}* ${escapeMarkdown(w.ipa)} — ${escapeMarkdown(w.translation)} _(${escapeMarkdown(w.pos)})_`;
+    if (!showExamples) return header;
     return [
-      `*${i + 1}. ${escapeMarkdown(w.word)}* ${escapeMarkdown(w.ipa)}`,
-      `_${escapeMarkdown(w.pos)}_ — ${escapeMarkdown(w.translation)}`,
+      header,
       `💬 ${escapeMarkdown(w.exampleEn)}`,
       `↳ ${escapeMarkdown(w.exampleRu)}`,
     ].join("\n");
