@@ -1,14 +1,20 @@
 import {
   clearSentWords,
+  getDailyWords,
   getSentWordIds,
   markWordsSent,
   updateChat,
+  upsertDailyWords,
 } from "./db/chats";
-import { formatVocabBlock, selectVocabulary } from "./vocab/select";
+import {
+  formatVocabBlock,
+  selectVocabulary,
+  wordsByIds,
+} from "./vocab/select";
 import { fetchWeather } from "./weather/open-meteo";
 import { formatWeatherBlock } from "./weather/format";
 import { formatDisplayDate, getLocalParts } from "./schedule/time";
-import type { ChatSettings } from "./types";
+import type { ChatSettings, VocabWord } from "./types";
 import type { TelegramClient } from "./telegram/api";
 
 export async function buildDigestMessage(
@@ -18,6 +24,8 @@ export async function buildDigestMessage(
   text: string;
   wordIds: Array<{ id: string; level: string }>;
   localDate: string;
+  /** True when words were freshly selected (need sent_words + daily_words write). */
+  fromCache: boolean;
 }> {
   const weather = await fetchWeather({
     name: chat.city_name,
@@ -27,22 +35,48 @@ export async function buildDigestMessage(
     timezone: chat.timezone,
   });
 
+  const localDate = getLocalParts(new Date(), chat.timezone).date;
   const filter = { level: chat.level, topic: chat.topic };
-  let sentIds = await getSentWordIds(env.DB, chat.chat_id, chat.level);
-  let { words, exhausted, pool } = selectVocabulary(filter, sentIds, 3);
 
-  if (exhausted) {
-    await clearSentWords(
+  let words: VocabWord[] | null = null;
+  let fromCache = false;
+
+  if (!chat.refresh_words_every_time) {
+    const cachedIds = await getDailyWords(
       env.DB,
       chat.chat_id,
+      localDate,
       chat.level,
-      pool.map((w) => w.id),
+      chat.topic,
     );
-    sentIds = new Set();
-    ({ words } = selectVocabulary(filter, sentIds, 3));
+    if (cachedIds) {
+      const resolved = wordsByIds(cachedIds);
+      if (resolved) {
+        words = resolved;
+        fromCache = true;
+      }
+    }
   }
 
-  const localDate = getLocalParts(new Date(), chat.timezone).date;
+  if (!words) {
+    let sentIds = await getSentWordIds(env.DB, chat.chat_id, chat.level);
+    let selected = selectVocabulary(filter, sentIds, 3);
+
+    if (selected.exhausted) {
+      await clearSentWords(
+        env.DB,
+        chat.chat_id,
+        chat.level,
+        selected.pool.map((w) => w.id),
+      );
+      sentIds = new Set();
+      selected = selectVocabulary(filter, sentIds, 3);
+    }
+
+    words = selected.words;
+    fromCache = false;
+  }
+
   const header = `*${formatDisplayDate(localDate)}*`;
   const text = [
     header,
@@ -56,6 +90,7 @@ export async function buildDigestMessage(
     text,
     wordIds: words.map((w) => ({ id: w.id, level: w.level })),
     localDate,
+    fromCache,
   };
 }
 
@@ -67,7 +102,19 @@ export async function sendDigest(
 ): Promise<void> {
   const digest = await buildDigestMessage(env, chat);
   await tg.sendMessage(chat.chat_id, digest.text);
-  await markWordsSent(env.DB, chat.chat_id, digest.wordIds);
+
+  if (!digest.fromCache) {
+    await markWordsSent(env.DB, chat.chat_id, digest.wordIds);
+    await upsertDailyWords(
+      env.DB,
+      chat.chat_id,
+      digest.localDate,
+      chat.level,
+      chat.topic,
+      digest.wordIds.map((w) => w.id),
+    );
+  }
+
   if (opts.markSentDate) {
     await updateChat(env.DB, chat.chat_id, {
       last_sent_date: digest.localDate,

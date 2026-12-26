@@ -8,9 +8,11 @@ import type {
 import {
   DEFAULT_CITY,
   DEFAULT_LEVEL,
+  DEFAULT_REFRESH_WORDS_EVERY_TIME,
   DEFAULT_SEND_TIME,
   DEFAULT_SHOW_EXAMPLES,
   DEFAULT_TOPIC,
+  normalizeRefreshWordsEveryTime,
   normalizeShowExamples,
   normalizeTopic,
 } from "../types";
@@ -25,6 +27,7 @@ interface ChatRow {
   level: string;
   topic?: string | null;
   show_examples?: number | null;
+  refresh_words_every_time?: number | null;
   send_time: string;
   paused: number;
   last_sent_date: string | null;
@@ -44,6 +47,9 @@ export function mapRow(row: ChatRow): ChatSettings {
     level: row.level as EnglishLevel,
     topic: normalizeTopic(row.topic),
     show_examples: normalizeShowExamples(row.show_examples),
+    refresh_words_every_time: normalizeRefreshWordsEveryTime(
+      row.refresh_words_every_time,
+    ),
     send_time: row.send_time,
     paused: row.paused === 1,
     last_sent_date: row.last_sent_date,
@@ -75,8 +81,8 @@ export async function ensureChat(
     .prepare(
       `INSERT INTO chats (
         chat_id, city_name, country, latitude, longitude, timezone,
-        level, topic, show_examples, send_time, paused
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        level, topic, show_examples, refresh_words_every_time, send_time, paused
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     )
     .bind(
       chatId,
@@ -88,6 +94,7 @@ export async function ensureChat(
       DEFAULT_LEVEL,
       DEFAULT_TOPIC,
       DEFAULT_SHOW_EXAMPLES ? 1 : 0,
+      DEFAULT_REFRESH_WORDS_EVERY_TIME ? 1 : 0,
       DEFAULT_SEND_TIME,
     )
     .run();
@@ -105,6 +112,7 @@ export async function updateChat(
     level: EnglishLevel;
     topic: VocabTopic;
     show_examples: boolean;
+    refresh_words_every_time: boolean;
     send_time: string;
     paused: boolean;
     last_sent_date: string | null;
@@ -142,6 +150,10 @@ export async function updateChat(
   if (patch.show_examples !== undefined) {
     sets.push("show_examples = ?");
     values.push(patch.show_examples ? 1 : 0);
+  }
+  if (patch.refresh_words_every_time !== undefined) {
+    sets.push("refresh_words_every_time = ?");
+    values.push(patch.refresh_words_every_time ? 1 : 0);
   }
   if (patch.send_time !== undefined) {
     sets.push("send_time = ?");
@@ -209,6 +221,64 @@ export async function markWordsSent(
       .bind(chatId, w.id, w.level),
   );
   await db.batch(stmts);
+}
+
+/** Cached word IDs for a (chat, local_date, level, topic) digest slot. */
+export async function getDailyWords(
+  db: D1Database,
+  chatId: number,
+  localDate: string,
+  level: EnglishLevel,
+  topic: VocabTopic,
+): Promise<string[] | null> {
+  const row = await db
+    .prepare(
+      `SELECT words_json FROM daily_words
+       WHERE chat_id = ? AND local_date = ? AND level = ? AND topic = ?`,
+    )
+    .bind(chatId, localDate, level, normalizeTopic(topic))
+    .first<{ words_json: string }>();
+
+  if (!row?.words_json) return null;
+  try {
+    const parsed = JSON.parse(row.words_json) as unknown;
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length === 0 ||
+      !parsed.every((id) => typeof id === "string" && id.length > 0)
+    ) {
+      return null;
+    }
+    return parsed as string[];
+  } catch {
+    return null;
+  }
+}
+
+/** Upsert today's word IDs for (chat, local_date, level, topic). */
+export async function upsertDailyWords(
+  db: D1Database,
+  chatId: number,
+  localDate: string,
+  level: EnglishLevel,
+  topic: VocabTopic,
+  wordIds: readonly string[],
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO daily_words (chat_id, local_date, level, topic, words_json)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(chat_id, local_date, level, topic)
+       DO UPDATE SET words_json = excluded.words_json`,
+    )
+    .bind(
+      chatId,
+      localDate,
+      level,
+      normalizeTopic(topic),
+      JSON.stringify([...wordIds]),
+    )
+    .run();
 }
 
 /**

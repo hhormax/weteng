@@ -303,6 +303,27 @@ async function handleCallback(
       return;
     }
 
+    if (data === "lang:toggle_refresh_words") {
+      const updated = await updateChat(env.DB, chatId, {
+        refresh_words_every_time: !chat.refresh_words_every_time,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        languageMenuText(updated),
+        languageKeyboard(updated),
+      );
+      await tg.answerCallbackQuery(
+        cq.id,
+        updated.refresh_words_every_time
+          ? "Слова: каждый раз"
+          : "Слова: раз в день",
+      );
+      return;
+    }
+
     if (data === "set:city") {
       await editOrSend(
         tg,

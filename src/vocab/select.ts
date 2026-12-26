@@ -51,6 +51,22 @@ export function wordsForLevel(level: EnglishLevel): VocabWord[] {
 }
 
 /**
+ * Resolve vocab entries by id, preserving request order.
+ * Returns null if any id is missing (stale cache / dataset drift).
+ */
+export function wordsByIds(ids: readonly string[]): VocabWord[] | null {
+  if (ids.length === 0) return null;
+  const byId = new Map(VOCAB_DATASET.map((w) => [w.id, w]));
+  const resolved: VocabWord[] = [];
+  for (const id of ids) {
+    const word = byId.get(id);
+    if (!word) return null;
+    resolved.push(word);
+  }
+  return resolved;
+}
+
+/**
  * Pick up to `count` words that haven't been sent yet.
  * When fewer than `count` unseen remain, signal exhaustion so the caller can
  * reset seen history for this pool and retry.

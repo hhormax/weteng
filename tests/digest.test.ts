@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChatSettings } from "../src/types";
+import type { ChatSettings, VocabTopic } from "../src/types";
 import type { WeatherSnapshot } from "../src/types";
 
 vi.mock("../src/weather/open-meteo", () => ({
@@ -11,11 +11,19 @@ vi.mock("../src/db/chats", () => ({
   clearSentWords: vi.fn(),
   markWordsSent: vi.fn(),
   updateChat: vi.fn(),
+  getDailyWords: vi.fn(),
+  upsertDailyWords: vi.fn(),
 }));
 
-import { buildDigestMessage } from "../src/digest";
+import { buildDigestMessage, sendDigest } from "../src/digest";
 import { fetchWeather } from "../src/weather/open-meteo";
-import { getSentWordIds } from "../src/db/chats";
+import {
+  getDailyWords,
+  getSentWordIds,
+  markWordsSent,
+  upsertDailyWords,
+} from "../src/db/chats";
+import { VOCAB_DATASET } from "../src/vocab/dataset";
 
 const chat: ChatSettings = {
   chat_id: 1,
@@ -27,6 +35,7 @@ const chat: ChatSettings = {
   level: "B2",
   topic: "all",
   show_examples: true,
+  refresh_words_every_time: false,
   send_time: "08:00",
   paused: false,
   last_sent_date: null,
@@ -54,9 +63,18 @@ const weather: WeatherSnapshot = {
   humidity: 82,
 };
 
+function wordsForTopic(topic: VocabTopic, level: ChatSettings["level"] = "B2") {
+  return VOCAB_DATASET.filter(
+    (w) =>
+      (level === "Mix" || w.level === level) &&
+      (topic === "all" || w.topic === topic),
+  );
+}
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("buildDigestMessage header", () => {
@@ -66,6 +84,7 @@ describe("buildDigestMessage header", () => {
 
     vi.mocked(fetchWeather).mockResolvedValue(weather);
     vi.mocked(getSentWordIds).mockResolvedValue(new Set());
+    vi.mocked(getDailyWords).mockResolvedValue(null);
 
     const env = { DB: {} } as Env;
     const { text, localDate } = await buildDigestMessage(env, chat);
@@ -75,5 +94,204 @@ describe("buildDigestMessage header", () => {
     expect(text).not.toContain("*2026-12-26*");
     expect(text).not.toContain("☀️");
     expect(text).not.toContain("Утренний дайджест");
+  });
+});
+
+describe("daily word cache (once per day)", () => {
+  const tg = {
+    sendMessage: vi.fn().mockResolvedValue({ message_id: 1 }),
+  };
+
+  it("repeated /now on same date returns the exact same 3 words", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T06:00:00Z"));
+    vi.mocked(fetchWeather).mockResolvedValue(weather);
+
+    const pool = wordsForTopic("ai");
+    const fixed = [pool[0]!, pool[1]!, pool[2]!];
+    // First pick: always take index 0 from remaining → first 3 of pool
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const cache = new Map<string, string[]>();
+    const sent = new Set<string>();
+
+    vi.mocked(getDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        return cache.get(key) ?? null;
+      },
+    );
+    vi.mocked(upsertDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        cache.set(key, [...wordIds]);
+      },
+    );
+    vi.mocked(getSentWordIds).mockImplementation(async () => new Set(sent));
+    vi.mocked(markWordsSent).mockImplementation(async (_db, _chatId, words) => {
+      for (const w of words) sent.add(w.id);
+    });
+
+    const env = { DB: {} } as Env;
+    const aiChat = { ...chat, topic: "ai" as const };
+
+    await sendDigest(env, tg as never, aiChat, { markSentDate: false });
+    const firstIds = [...sent];
+    expect(firstIds).toEqual(fixed.map((w) => w.id));
+    expect(markWordsSent).toHaveBeenCalledTimes(1);
+
+    await sendDigest(env, tg as never, aiChat, { markSentDate: false });
+    await sendDigest(env, tg as never, aiChat, { markSentDate: false });
+
+    expect(markWordsSent).toHaveBeenCalledTimes(1);
+    expect(upsertDailyWords).toHaveBeenCalledTimes(1);
+
+    const second = await buildDigestMessage(env, aiChat);
+    expect(second.fromCache).toBe(true);
+    expect(second.wordIds.map((w) => w.id)).toEqual(fixed.map((w) => w.id));
+  });
+
+  it("topic A → B → A same day restores original A words", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T06:00:00Z"));
+    vi.mocked(fetchWeather).mockResolvedValue(weather);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const cache = new Map<string, string[]>();
+    const sent = new Set<string>();
+
+    vi.mocked(getDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        return cache.get(key) ?? null;
+      },
+    );
+    vi.mocked(upsertDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        cache.set(key, [...wordIds]);
+      },
+    );
+    vi.mocked(getSentWordIds).mockImplementation(async () => new Set(sent));
+    vi.mocked(markWordsSent).mockImplementation(async (_db, _chatId, words) => {
+      for (const w of words) sent.add(w.id);
+    });
+
+    const env = { DB: {} } as Env;
+    const topicA = { ...chat, topic: "ai" as const };
+    const topicB = { ...chat, topic: "nature" as const };
+
+    await sendDigest(env, tg as never, topicA, { markSentDate: false });
+    const wordsA = cache.get("1|2026-12-26|B2|ai")!;
+    expect(wordsA).toHaveLength(3);
+
+    await sendDigest(env, tg as never, topicB, { markSentDate: false });
+    const wordsB = cache.get("1|2026-12-26|B2|nature")!;
+    expect(wordsB).toHaveLength(3);
+    expect(wordsB).not.toEqual(wordsA);
+
+    const backToA = await buildDigestMessage(env, topicA);
+    expect(backToA.fromCache).toBe(true);
+    expect(backToA.wordIds.map((w) => w.id)).toEqual(wordsA);
+
+    // B was freshly selected once; returning to A must not re-mark
+    expect(markWordsSent).toHaveBeenCalledTimes(2);
+  });
+
+  it("next local_date picks 3 new words", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T06:00:00Z"));
+    vi.mocked(fetchWeather).mockResolvedValue(weather);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const cache = new Map<string, string[]>();
+    const sent = new Set<string>();
+
+    vi.mocked(getDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        return cache.get(key) ?? null;
+      },
+    );
+    vi.mocked(upsertDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        cache.set(key, [...wordIds]);
+      },
+    );
+    vi.mocked(getSentWordIds).mockImplementation(async () => new Set(sent));
+    vi.mocked(markWordsSent).mockImplementation(async (_db, _chatId, words) => {
+      for (const w of words) sent.add(w.id);
+    });
+
+    const env = { DB: {} } as Env;
+    const aiChat = { ...chat, topic: "ai" as const };
+
+    await sendDigest(env, tg as never, aiChat, { markSentDate: false });
+    const day1 = cache.get("1|2026-12-26|B2|ai")!;
+
+    vi.setSystemTime(new Date("2026-12-27T06:00:00Z"));
+    await sendDigest(env, tg as never, aiChat, { markSentDate: false });
+    const day2 = cache.get("1|2026-12-27|B2|ai")!;
+
+    expect(day2).toHaveLength(3);
+    expect(day2).not.toEqual(day1);
+    expect(markWordsSent).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("refresh_words_every_time = true", () => {
+  it("repeated /now on same date returns 3 fresh words each time", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T06:00:00Z"));
+    vi.mocked(fetchWeather).mockResolvedValue(weather);
+
+    const cache = new Map<string, string[]>();
+    const sent = new Set<string>();
+    let randomCalls = 0;
+    // Alternate picks so consecutive selects differ when pool is large
+    vi.spyOn(Math, "random").mockImplementation(() => {
+      randomCalls += 1;
+      return randomCalls % 2 === 1 ? 0 : 0.5;
+    });
+
+    vi.mocked(getDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        return cache.get(key) ?? null;
+      },
+    );
+    vi.mocked(upsertDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topic, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topic}`;
+        cache.set(key, [...wordIds]);
+      },
+    );
+    vi.mocked(getSentWordIds).mockImplementation(async () => new Set(sent));
+    vi.mocked(markWordsSent).mockImplementation(async (_db, _chatId, words) => {
+      for (const w of words) sent.add(w.id);
+    });
+
+    const env = { DB: {} } as Env;
+    const tg = {
+      sendMessage: vi.fn().mockResolvedValue({ message_id: 1 }),
+    };
+    const everyTime = {
+      ...chat,
+      topic: "ai" as const,
+      refresh_words_every_time: true,
+    };
+
+    await sendDigest(env, tg as never, everyTime, { markSentDate: false });
+    const first = cache.get("1|2026-12-26|B2|ai")!;
+
+    await sendDigest(env, tg as never, everyTime, { markSentDate: false });
+    const second = cache.get("1|2026-12-26|B2|ai")!;
+
+    expect(getDailyWords).not.toHaveBeenCalled();
+    expect(markWordsSent).toHaveBeenCalledTimes(2);
+    expect(upsertDailyWords).toHaveBeenCalledTimes(2);
+    expect(second).toHaveLength(3);
+    expect(second).not.toEqual(first);
   });
 });

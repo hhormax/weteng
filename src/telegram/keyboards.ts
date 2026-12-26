@@ -1,3 +1,4 @@
+import { wordsRefreshButtonLabel } from "../messages/ru";
 import type { ChatSettings, EnglishLevel, VocabTopic } from "../types";
 import {
   LEVELS,
@@ -46,6 +47,7 @@ export function languageKeyboard(chat: ChatSettings): InlineKeyboardMarkup {
   const examplesBtn = chat.show_examples
     ? "💬 Примеры: вкл"
     : "💬 Примеры: выкл";
+  const refreshBtn = wordsRefreshButtonLabel(chat.refresh_words_every_time);
   return {
     inline_keyboard: [
       [
@@ -53,6 +55,7 @@ export function languageKeyboard(chat: ChatSettings): InlineKeyboardMarkup {
         { text: "🗂 Тема", callback_data: "lang:topic" },
       ],
       [{ text: examplesBtn, callback_data: "lang:toggle_examples" }],
+      [{ text: refreshBtn, callback_data: "lang:toggle_refresh_words" }],
       [{ text: "« Назад", callback_data: "menu:settings" }],
     ],
   };
