@@ -1,17 +1,5 @@
 import type { ChatSettings } from "../types";
 
-export function welcomeText(chat: ChatSettings): string {
-  return [
-    "👋 *Привет! Я weteng.*",
-    "",
-    "Каждое утро пришлю прогноз погоды и несколько английских слов.",
-    "",
-    settingsSummary(chat),
-    "",
-    "Настрой всё в следующем сообщении, кнопкой «⚙️ Настройки» внизу или /settings.",
-  ].join("\n");
-}
-
 export function settingsSummary(chat: ChatSettings): string {
   const status = chat.paused ? "⏸ на паузе" : "✅ активна";
   const loc = chat.country
@@ -32,15 +20,10 @@ export function settingsMenuText(chat: ChatSettings): string {
 
 export function helpText(): string {
   return [
-    "*Команды weteng*",
-    "",
     "/start — начать и открыть настройки",
     "/settings — город, уровень, время, пауза",
     "/now — прислать дайджест прямо сейчас",
     "/help — эта справка",
-    "",
-    "Утреннее сообщение: погода (Open-Meteo) + 3 английских слова с переводом.",
-    "Слова не повторяются, пока пул уровня не закончится.",
   ].join("\n");
 }
 

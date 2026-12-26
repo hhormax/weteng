@@ -22,7 +22,7 @@ import {
   settingsKeyboard,
   timeKeyboard,
 } from "../src/telegram/keyboards";
-import { helpText, settingsMenuText, welcomeText } from "../src/messages/ru";
+import { helpText, settingsMenuText } from "../src/messages/ru";
 import type { ChatSettings } from "../src/types";
 
 const chat: ChatSettings = {
@@ -212,12 +212,25 @@ describe("keyboards", () => {
 });
 
 describe("Russian UI copy", () => {
-  it("welcome and settings mention defaults", () => {
-    expect(welcomeText(chat)).toContain("weteng");
-    expect(welcomeText(chat)).toContain("Minsk");
+  it("settings menu mentions defaults", () => {
     expect(settingsMenuText(chat)).toContain("B2");
     expect(settingsMenuText(chat)).toContain("08:00");
-    expect(helpText()).toContain("/now");
+    expect(settingsMenuText(chat)).toContain("Minsk");
+  });
+
+  it("help is only the slash commands list", () => {
+    const help = helpText();
+    expect(help).toBe(
+      [
+        "/start — начать и открыть настройки",
+        "/settings — город, уровень, время, пауза",
+        "/now — прислать дайджест прямо сейчас",
+        "/help — эта справка",
+      ].join("\n"),
+    );
+    expect(help).not.toMatch(
+      /Open-Meteo|пул уровня|Утреннее сообщение|Привет|Команды weteng/i,
+    );
   });
 
   it("paused state is reflected", () => {
