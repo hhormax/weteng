@@ -1,5 +1,20 @@
 export type EnglishLevel = "A2" | "B1" | "B2" | "C1" | "Mix";
 
+/** Topic slug stored in D1 / used for vocab filtering. `all` = no topic filter. */
+export type VocabTopic =
+  | "all"
+  | "ai"
+  | "tech"
+  | "nature"
+  | "science"
+  | "business"
+  | "travel"
+  | "everyday"
+  | "society";
+
+/** Topics that words can be tagged with (excludes the `all` filter). */
+export type VocabTopicTag = Exclude<VocabTopic, "all">;
+
 export type AwaitingInput = "city" | "custom_time" | null;
 
 export interface ChatSettings {
@@ -10,6 +25,7 @@ export interface ChatSettings {
   longitude: number;
   timezone: string;
   level: EnglishLevel;
+  topic: VocabTopic;
   send_time: string;
   paused: boolean;
   last_sent_date: string | null;
@@ -21,6 +37,7 @@ export interface ChatSettings {
 export interface VocabWord {
   id: string;
   level: Exclude<EnglishLevel, "Mix">;
+  topic: VocabTopicTag;
   word: string;
   ipa: string;
   pos: string;
@@ -64,6 +81,7 @@ export const DEFAULT_CITY: GeoCity = {
 };
 
 export const DEFAULT_LEVEL: EnglishLevel = "B2";
+export const DEFAULT_TOPIC: VocabTopic = "all";
 export const DEFAULT_SEND_TIME = "08:00";
 
 export const TIME_PRESETS = [
@@ -77,3 +95,49 @@ export const TIME_PRESETS = [
 ] as const;
 
 export const LEVELS: EnglishLevel[] = ["A2", "B1", "B2", "C1", "Mix"];
+
+export const TOPICS: VocabTopic[] = [
+  "all",
+  "ai",
+  "tech",
+  "nature",
+  "science",
+  "business",
+  "travel",
+  "everyday",
+  "society",
+];
+
+export const TOPIC_LABELS: Record<VocabTopic, string> = {
+  all: "🌐 Все темы",
+  ai: "🤖 ИИ и ML",
+  tech: "💻 Технологии и IT",
+  nature: "🌿 Природа",
+  science: "🔬 Наука",
+  business: "💼 Бизнес и работа",
+  travel: "✈️ Путешествия",
+  everyday: "💬 Повседневное",
+  society: "🧠 Психология и общество",
+};
+
+export function normalizeTopic(raw: string | null | undefined): VocabTopic {
+  if (raw && (TOPICS as readonly string[]).includes(raw)) {
+    return raw as VocabTopic;
+  }
+  return DEFAULT_TOPIC;
+}
+
+export function formatLevelLabel(level: EnglishLevel): string {
+  return level === "Mix" ? "Микс" : level;
+}
+
+export function formatLanguageSummary(
+  level: EnglishLevel,
+  topic: VocabTopic,
+): string {
+  const topicShort =
+    topic === "all"
+      ? "Все темы"
+      : TOPIC_LABELS[topic].replace(/^[^\s]+\s/, "");
+  return `${formatLevelLabel(level)} · ${topicShort}`;
+}
