@@ -103,8 +103,8 @@ export function formatVocabBlock(
       : `📚 *Слова дня* · ${escapeMarkdown(TOPIC_LABELS[topic])}`;
 
   const lines = words.map((w, i) => {
-    // Translation immediately after IPA on the same line; POS at end.
-    const header = `*${i + 1}. ${escapeMarkdown(w.word)}* ${escapeMarkdown(w.ipa)} — ${escapeMarkdown(w.translation)} _(${escapeMarkdown(w.pos)})_`;
+    // Word, IPA, and translation on one line (no part of speech).
+    const header = `*${i + 1}. ${escapeMarkdown(w.word)}* ${escapeMarkdown(w.ipa)} — ${escapeMarkdown(w.translation)}`;
     if (!showExamples) return header;
     return [
       header,

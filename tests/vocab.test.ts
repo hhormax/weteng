@@ -5,6 +5,7 @@ import {
   countByLevel,
   countByLevelAndTopic,
   countByTopic,
+  escapeMarkdown,
   formatVocabBlock,
   selectVocabulary,
   wordsForFilter,
@@ -166,7 +167,7 @@ describe("selectVocabulary", () => {
 });
 
 describe("formatVocabBlock", () => {
-  it("puts translation after IPA on the same line (no separate pos—translation line)", () => {
+  it("formats word line as bold word /ipa/ — translation without POS", () => {
     const sample = VOCAB_DATASET.filter((w) => w.level === "B2").slice(0, 2);
     const w = sample[0]!;
     const text = formatVocabBlock(sample);
@@ -179,13 +180,11 @@ describe("formatVocabBlock", () => {
     const headerLine = text
       .split("\n")
       .find((line) => line.includes(w.word) && line.includes(w.ipa));
-    expect(headerLine).toBeTruthy();
-    expect(headerLine).toContain(` — ${w.translation}`);
-    expect(headerLine).toContain(`_(${w.pos})_`);
-    // Old two-line layout: IPA alone, then `_pos_ — translation`
-    expect(text).not.toMatch(
-      new RegExp(`${w.ipa.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n_`),
+    expect(headerLine).toBe(
+      `*1. ${escapeMarkdown(w.word)}* ${escapeMarkdown(w.ipa)} — ${escapeMarkdown(w.translation)}`,
     );
+    expect(headerLine).not.toContain(`_(${w.pos})_`);
+    expect(headerLine).not.toMatch(/_\([^)]+\)_/);
   });
 
   it("omits example sentence and translation when showExamples is false", () => {
