@@ -43,7 +43,7 @@ export async function buildDigestMessage(
   }
 
   const localDate = getLocalParts(new Date(), chat.timezone).date;
-  const header = `☀️ *Утренний дайджест* · ${localDate}`;
+  const header = `*${localDate}*`;
   const text = [
     header,
     "",
