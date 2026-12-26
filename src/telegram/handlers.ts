@@ -206,7 +206,6 @@ async function sendNow(
   chat: Awaited<ReturnType<typeof ensureChat>>,
 ): Promise<void> {
   await updateChat(env.DB, chat.chat_id, { awaiting: null });
-  await tg.sendMessage(chat.chat_id, "⏳ Собираю погоду и слова…");
   await sendDigest(env, tg, chat, { markSentDate: false });
 }
 
