@@ -15,7 +15,7 @@ import {
 const TOPIC_TAGS = TOPICS.filter((t): t is VocabTopicTag => t !== "all");
 const LEVELS = ["A2", "B1", "B2", "C1"] as const;
 const MIN_PER_BUCKET = 32;
-const MIN_TOTAL = 1024;
+const MIN_TOTAL = 1152;
 
 describe("vocabulary dataset", () => {
   it(`has at least ${MIN_TOTAL} unique words`, () => {
@@ -49,10 +49,10 @@ describe("vocabulary dataset", () => {
     }
   });
 
-  it("has at least 256 words per level (8 topics × 32)", () => {
+  it("has at least 288 words per level (9 topics × 32)", () => {
     const counts = countByLevel();
     for (const level of LEVELS) {
-      expect(counts[level]).toBeGreaterThanOrEqual(MIN_PER_BUCKET * 8);
+      expect(counts[level]).toBeGreaterThanOrEqual(MIN_PER_BUCKET * 9);
     }
   });
 

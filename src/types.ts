@@ -8,6 +8,7 @@ export type VocabTopic =
   | "nature"
   | "science"
   | "business"
+  | "trading"
   | "travel"
   | "everyday"
   | "society";
@@ -132,6 +133,7 @@ export const TOPICS: VocabTopic[] = [
   "nature",
   "science",
   "business",
+  "trading",
   "travel",
   "everyday",
   "society",
@@ -144,6 +146,7 @@ export const TOPIC_LABELS: Record<VocabTopic, string> = {
   nature: "🌿 Природа",
   science: "🔬 Наука",
   business: "💼 Бизнес и работа",
+  trading: "📈 Трейдинг",
   travel: "✈️ Путешествия",
   everyday: "💬 Повседневное",
   society: "🧠 Психология и общество",

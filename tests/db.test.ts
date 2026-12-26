@@ -10,6 +10,7 @@ describe("normalizeTopic", () => {
   it("keeps known topics", () => {
     expect(normalizeTopic("ai")).toBe("ai");
     expect(normalizeTopic("all")).toBe("all");
+    expect(normalizeTopic("trading")).toBe("trading");
     expect(normalizeTopic("society")).toBe("society");
   });
 

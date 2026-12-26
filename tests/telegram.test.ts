@@ -286,6 +286,7 @@ describe("keyboards", () => {
     expect(data).toContain("topic:nature");
     expect(data).toContain("topic:science");
     expect(data).toContain("topic:business");
+    expect(data).toContain("topic:trading");
     expect(data).toContain("topic:travel");
     expect(data).toContain("topic:everyday");
     expect(data).toContain("topic:society");
