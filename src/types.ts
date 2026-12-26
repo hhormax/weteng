@@ -86,10 +86,10 @@ export const DEFAULT_CITY: GeoCity = {
 
 export const DEFAULT_LEVEL: EnglishLevel = "B2";
 export const DEFAULT_TOPIC: VocabTopic = "all";
-export const DEFAULT_SHOW_EXAMPLES = true;
+export const DEFAULT_SHOW_EXAMPLES = false;
 export const DEFAULT_SEND_TIME = "08:00";
 
-/** Missing/null column → true (pre-migration rows). */
+/** Missing/null column → false (new-chat / pre-migration fallback). */
 export function normalizeShowExamples(
   raw: number | boolean | null | undefined,
 ): boolean {
