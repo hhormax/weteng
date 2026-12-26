@@ -14,10 +14,12 @@ import {
   DEFAULT_CITY,
   LEVELS,
   TIME_PRESETS,
+  type AwaitingInput,
   type EnglishLevel,
 } from "../types";
 import { geocodeCity } from "../weather/open-meteo";
 import {
+  ensureBotCommands,
   TelegramClient,
   type TelegramCallbackQuery,
   type TelegramMessage,
@@ -26,9 +28,48 @@ import {
 import {
   cityKeyboard,
   levelKeyboard,
+  REPLY_BTN_NOW,
+  REPLY_BTN_SETTINGS,
   settingsKeyboard,
   timeKeyboard,
 } from "./keyboards";
+
+export type ReplyButtonAction = "settings" | "now";
+
+export type TextAction =
+  | { type: "command"; cmd: string }
+  | { type: "reply_button"; action: ReplyButtonAction }
+  | { type: "awaiting"; kind: Exclude<AwaitingInput, null> }
+  | { type: "fallback" };
+
+export function resolveReplyButton(text: string): ReplyButtonAction | null {
+  if (text === REPLY_BTN_SETTINGS) return "settings";
+  if (text === REPLY_BTN_NOW) return "now";
+  return null;
+}
+
+/**
+ * Priority: slash commands → persistent reply buttons → awaiting free-text → fallback.
+ * Reply buttons always win over pending city/time input so users never get stuck.
+ */
+export function resolveTextAction(
+  text: string,
+  awaiting: AwaitingInput,
+): TextAction {
+  if (text.startsWith("/")) {
+    const cmd = parseCommand(text);
+    if (cmd) return { type: "command", cmd };
+  }
+
+  const button = resolveReplyButton(text);
+  if (button) return { type: "reply_button", action: button };
+
+  if (awaiting === "city" || awaiting === "custom_time") {
+    return { type: "awaiting", kind: awaiting };
+  }
+
+  return { type: "fallback" };
+}
 
 export async function handleUpdate(
   env: Env,
@@ -56,28 +97,27 @@ async function handleMessage(
   if (!text) return;
 
   const chat = await ensureChat(env.DB, chatId);
+  const action = resolveTextAction(text, chat.awaiting);
 
-  if (text.startsWith("/")) {
-    const cmd = text.split(/\s+/)[0]!.split("@")[0]!.toLowerCase();
-    switch (cmd) {
+  if (action.type === "command") {
+    switch (action.cmd) {
       case "/start": {
+        // Native Menu button — best-effort; never fail /start on rate limits.
+        await ensureBotCommands(tg);
         const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
-        await tg.sendMessage(chatId, welcomeText(refreshed), {
-          reply_markup: settingsKeyboard(refreshed),
-        });
-        return;
-      }
-      case "/settings": {
-        const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
+        // Welcome without inline → attaches persistent ReplyKeyboardMarkup.
+        await tg.sendMessage(chatId, welcomeText(refreshed));
         await tg.sendMessage(chatId, settingsMenuText(refreshed), {
           reply_markup: settingsKeyboard(refreshed),
         });
         return;
       }
+      case "/settings": {
+        await openSettings(env, tg, chatId);
+        return;
+      }
       case "/now": {
-        await updateChat(env.DB, chatId, { awaiting: null });
-        await tg.sendMessage(chatId, "⏳ Собираю погоду и слова…");
-        await sendDigest(env, tg, chat, { markSentDate: false });
+        await sendNow(env, tg, chat);
         return;
       }
       case "/help": {
@@ -90,7 +130,16 @@ async function handleMessage(
     }
   }
 
-  if (chat.awaiting === "city") {
+  if (action.type === "reply_button") {
+    if (action.action === "settings") {
+      await openSettings(env, tg, chatId);
+      return;
+    }
+    await sendNow(env, tg, chat);
+    return;
+  }
+
+  if (action.type === "awaiting" && action.kind === "city") {
     try {
       const geo = await geocodeCity(text);
       if (!geo) {
@@ -115,7 +164,7 @@ async function handleMessage(
     return;
   }
 
-  if (chat.awaiting === "custom_time") {
+  if (action.type === "awaiting" && action.kind === "custom_time") {
     const parsed = parseHhMm(text);
     if (!parsed) {
       await tg.sendMessage(chatId, invalidTimeText());
@@ -136,6 +185,27 @@ async function handleMessage(
     chatId,
     "Используй /settings для настройки или /now для дайджеста.",
   );
+}
+
+async function openSettings(
+  env: Env,
+  tg: TelegramClient,
+  chatId: number,
+): Promise<void> {
+  const refreshed = await updateChat(env.DB, chatId, { awaiting: null });
+  await tg.sendMessage(chatId, settingsMenuText(refreshed), {
+    reply_markup: settingsKeyboard(refreshed),
+  });
+}
+
+async function sendNow(
+  env: Env,
+  tg: TelegramClient,
+  chat: Awaited<ReturnType<typeof ensureChat>>,
+): Promise<void> {
+  await updateChat(env.DB, chat.chat_id, { awaiting: null });
+  await tg.sendMessage(chat.chat_id, "⏳ Собираю погоду и слова…");
+  await sendDigest(env, tg, chat, { markSentDate: false });
 }
 
 async function handleCallback(

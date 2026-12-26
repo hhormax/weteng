@@ -1,12 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   parseCommand,
   resolveCallbackAction,
+  resolveReplyButton,
+  resolveTextAction,
 } from "../src/telegram/handlers";
-import { timingSafeEqual } from "../src/telegram/api";
+import {
+  BOT_COMMANDS,
+  ensureBotCommands,
+  isInlineKeyboard,
+  resolveSendReplyMarkup,
+  TelegramClient,
+  timingSafeEqual,
+} from "../src/telegram/api";
 import {
   cityKeyboard,
   levelKeyboard,
+  mainMenuKeyboard,
+  REPLY_BTN_NOW,
+  REPLY_BTN_SETTINGS,
   settingsKeyboard,
   timeKeyboard,
 } from "../src/telegram/keyboards";
@@ -52,6 +64,119 @@ describe("resolveCallbackAction", () => {
       kind: "menu",
       value: "settings",
     });
+  });
+});
+
+describe("persistent reply keyboard", () => {
+  it("main menu is a single compact row with settings + now", () => {
+    const kb = mainMenuKeyboard();
+    expect(kb.resize_keyboard).toBe(true);
+    expect(kb.is_persistent).toBe(true);
+    expect(kb.keyboard).toHaveLength(1);
+    expect(kb.keyboard[0]).toEqual([
+      { text: REPLY_BTN_SETTINGS },
+      { text: REPLY_BTN_NOW },
+    ]);
+    expect(isInlineKeyboard(kb)).toBe(false);
+  });
+
+  it("auto-attaches main menu when sendMessage has no reply_markup", () => {
+    const auto = resolveSendReplyMarkup(undefined);
+    expect(auto).toEqual(mainMenuKeyboard());
+  });
+
+  it("keeps explicit inline_keyboard (does not replace with reply keyboard)", () => {
+    const inline = settingsKeyboard(chat);
+    expect(resolveSendReplyMarkup(inline)).toBe(inline);
+    expect(isInlineKeyboard(inline)).toBe(true);
+  });
+});
+
+describe("reply button routing", () => {
+  it("maps button labels to settings/now", () => {
+    expect(resolveReplyButton(REPLY_BTN_SETTINGS)).toBe("settings");
+    expect(resolveReplyButton(REPLY_BTN_NOW)).toBe("now");
+    expect(resolveReplyButton("random")).toBeNull();
+    expect(resolveReplyButton("/settings")).toBeNull();
+  });
+
+  it("reply buttons win over pending awaiting city/time input", () => {
+    expect(resolveTextAction(REPLY_BTN_SETTINGS, "city")).toEqual({
+      type: "reply_button",
+      action: "settings",
+    });
+    expect(resolveTextAction(REPLY_BTN_NOW, "custom_time")).toEqual({
+      type: "reply_button",
+      action: "now",
+    });
+  });
+
+  it("commands still win over reply buttons and awaiting", () => {
+    expect(resolveTextAction("/settings", "city")).toEqual({
+      type: "command",
+      cmd: "/settings",
+    });
+    expect(resolveTextAction("/now@weteng_bot", "custom_time")).toEqual({
+      type: "command",
+      cmd: "/now",
+    });
+  });
+
+  it("falls through to awaiting when not a button/command", () => {
+    expect(resolveTextAction("Москва", "city")).toEqual({
+      type: "awaiting",
+      kind: "city",
+    });
+    expect(resolveTextAction("07:45", "custom_time")).toEqual({
+      type: "awaiting",
+      kind: "custom_time",
+    });
+    expect(resolveTextAction("hello", null)).toEqual({ type: "fallback" });
+  });
+});
+
+describe("setMyCommands", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("registers the four Menu commands with Russian descriptions", () => {
+    expect(BOT_COMMANDS).toEqual([
+      { command: "settings", description: "Настройки бота" },
+      { command: "now", description: "Прислать дайджест сейчас" },
+      { command: "start", description: "Перезапустить бота" },
+      { command: "help", description: "Справка" },
+    ]);
+  });
+
+  it("TelegramClient.setMyCommands POSTs Bot API payload", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({ ok: true, result: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const tg = new TelegramClient("TEST_TOKEN");
+    await tg.setMyCommands();
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("https://api.telegram.org/botTEST_TOKEN/setMyCommands");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ commands: BOT_COMMANDS });
+  });
+
+  it("ensureBotCommands swallows Telegram errors (rate limit safe)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      json: async () => ({
+        ok: false,
+        description: "Too Many Requests: retry after 30",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const tg = new TelegramClient("TEST_TOKEN");
+    await expect(ensureBotCommands(tg)).resolves.toBe(false);
   });
 });
 

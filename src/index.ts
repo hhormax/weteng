@@ -1,6 +1,12 @@
 import { runScheduledDigests } from "./cron";
 import { handleUpdate } from "./telegram/handlers";
-import { timingSafeEqual, type TelegramUpdate } from "./telegram/api";
+import {
+  BOT_COMMANDS,
+  ensureBotCommands,
+  TelegramClient,
+  timingSafeEqual,
+  type TelegramUpdate,
+} from "./telegram/api";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -12,6 +18,30 @@ export default {
         service: "weteng",
         version: "1.0.0",
       });
+    }
+
+    // Idempotent registration of the native Telegram Menu button (setMyCommands).
+    // Also called best-effort from /start. Protect with webhook secret when set.
+    if (
+      (request.method === "POST" || request.method === "GET") &&
+      url.pathname === "/setup-commands"
+    ) {
+      if (!env.TELEGRAM_BOT_TOKEN) {
+        return new Response("Bot token not configured", { status: 500 });
+      }
+      const secret = env.TELEGRAM_WEBHOOK_SECRET;
+      if (secret) {
+        const header =
+          request.headers.get("X-Telegram-Bot-Api-Secret-Token") ??
+          url.searchParams.get("secret") ??
+          "";
+        if (!timingSafeEqual(header, secret)) {
+          return new Response("Unauthorized", { status: 401 });
+        }
+      }
+      const tg = new TelegramClient(env.TELEGRAM_BOT_TOKEN);
+      const ok = await ensureBotCommands(tg);
+      return Response.json({ ok, commands: BOT_COMMANDS });
     }
 
     if (request.method === "POST" && url.pathname === "/webhook") {

@@ -26,10 +26,22 @@ D1 выбран вместо KV: удобно выбирать все актив
 
 | Команда | Действие |
 | --- | --- |
-| `/start` | Создать чат (дефолты: Минск / B2 / 08:00) и открыть настройки |
+| `/start` | Создать чат (дефолты: Минск / B2 / 08:00), прикрепить нижнее меню и открыть настройки |
 | `/settings` | Город, уровень, время, пауза |
 | `/now` | Дайджест сразу (без пометки «уже отправлено сегодня») |
 | `/help` | Справка |
+
+### Мобильное меню
+
+- **Нижняя клавиатура** (`ReplyKeyboardMarkup`, `resize_keyboard` + `is_persistent`): кнопки `⚙️ Настройки` и `📬 Прислать сейчас`. Автоматически прикрепляется ко всем сообщениям без `inline_keyboard` (welcome, `/help`, дайджесты и т.п.). Нажатие очищает pending-ввод (город/время) и ведёт себя как `/settings` / `/now`.
+- **Кнопка Menu** в Telegram (`setMyCommands`): `/settings`, `/now`, `/start`, `/help`. Регистрируется best-effort при `/start` (ошибки rate-limit не ломают старт) и через endpoint:
+
+```bash
+curl -X POST "https://weteng.<subdomain>.workers.dev/setup-commands" \
+  -H "X-Telegram-Bot-Api-Secret-Token: <TELEGRAM_WEBHOOK_SECRET>"
+```
+
+(Если секрет не задан, endpoint открыт без заголовка — только для локалки.)
 
 ## Быстрый старт
 
@@ -108,7 +120,7 @@ npm run typecheck
 npm test
 ```
 
-Тесты (Vitest): расписание/таймзоны, антидубликат `last_sent_date`, выбор слов без повторов, формат погоды, команды/callback-действия и клавиатуры.
+Тесты (Vitest): расписание/таймзоны, антидубликат `last_sent_date`, выбор слов без повторов, формат погоды, команды/callback-действия, persistent reply keyboard, `setMyCommands`.
 
 ## Структура
 

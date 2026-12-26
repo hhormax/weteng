@@ -1,6 +1,23 @@
 import type { ChatSettings, EnglishLevel } from "../types";
 import { LEVELS, TIME_PRESETS } from "../types";
-import type { InlineKeyboardMarkup } from "./api";
+import type { InlineKeyboardMarkup, ReplyKeyboardMarkup } from "./api";
+
+/** Persistent bottom-menu button labels (exact match for routing). */
+export const REPLY_BTN_SETTINGS = "⚙️ Настройки";
+export const REPLY_BTN_NOW = "📬 Прислать сейчас";
+
+export function mainMenuKeyboard(): ReplyKeyboardMarkup {
+  return {
+    keyboard: [
+      [
+        { text: REPLY_BTN_SETTINGS },
+        { text: REPLY_BTN_NOW },
+      ],
+    ],
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
 
 export function settingsKeyboard(chat: ChatSettings): InlineKeyboardMarkup {
   const pauseLabel = chat.paused ? "▶️ Возобновить" : "⏸ Пауза";

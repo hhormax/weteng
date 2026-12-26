@@ -8,7 +8,7 @@ export function welcomeText(chat: ChatSettings): string {
     "",
     settingsSummary(chat),
     "",
-    "Настрой всё кнопками ниже или командой /settings.",
+    "Настрой всё в следующем сообщении, кнопкой «⚙️ Настройки» внизу или /settings.",
   ].join("\n");
 }
 
