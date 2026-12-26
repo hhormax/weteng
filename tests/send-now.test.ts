@@ -18,6 +18,7 @@ const chatRow = {
   level: "B2",
   topic: "all",
   show_examples: 1,
+  refresh_words_every_time: 0,
   send_time: "08:00",
   paused: 0,
   last_sent_date: null,

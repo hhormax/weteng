@@ -28,6 +28,11 @@ export interface ChatSettings {
   topic: VocabTopic;
   /** When true, digest includes example sentence + Russian under each word. */
   show_examples: boolean;
+  /**
+   * When true, every digest call picks fresh words.
+   * When false (default), words for (date, level, topic) stay fixed until local_date changes.
+   */
+  refresh_words_every_time: boolean;
   send_time: string;
   paused: boolean;
   last_sent_date: string | null;
@@ -87,6 +92,7 @@ export const DEFAULT_CITY: GeoCity = {
 export const DEFAULT_LEVEL: EnglishLevel = "B2";
 export const DEFAULT_TOPIC: VocabTopic = "all";
 export const DEFAULT_SHOW_EXAMPLES = false;
+export const DEFAULT_REFRESH_WORDS_EVERY_TIME = false;
 export const DEFAULT_SEND_TIME = "08:00";
 
 /** Missing/null column → false (new-chat / pre-migration fallback). */
@@ -94,6 +100,15 @@ export function normalizeShowExamples(
   raw: number | boolean | null | undefined,
 ): boolean {
   if (raw === null || raw === undefined) return DEFAULT_SHOW_EXAMPLES;
+  if (typeof raw === "boolean") return raw;
+  return raw !== 0;
+}
+
+/** Missing/null column → false (once-per-day default / pre-migration fallback). */
+export function normalizeRefreshWordsEveryTime(
+  raw: number | boolean | null | undefined,
+): boolean {
+  if (raw === null || raw === undefined) return DEFAULT_REFRESH_WORDS_EVERY_TIME;
   if (typeof raw === "boolean") return raw;
   return raw !== 0;
 }

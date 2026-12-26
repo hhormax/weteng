@@ -42,6 +42,7 @@ const chat: ChatSettings = {
   level: "B2",
   topic: "all",
   show_examples: true,
+  refresh_words_every_time: false,
   send_time: "08:00",
   paused: false,
   last_sent_date: null,
@@ -96,6 +97,10 @@ describe("resolveCallbackAction", () => {
     expect(resolveCallbackAction("lang:toggle_examples")).toEqual({
       kind: "lang",
       value: "toggle_examples",
+    });
+    expect(resolveCallbackAction("lang:toggle_refresh_words")).toEqual({
+      kind: "lang",
+      value: "toggle_refresh_words",
     });
   });
 });
@@ -228,7 +233,7 @@ describe("keyboards", () => {
     expect(data).toContain("set:toggle_pause");
   });
 
-  it("language submenu has level, topic, examples toggle, and back", () => {
+  it("language submenu has level, topic, examples + refresh toggles, and back", () => {
     const kb = languageKeyboard(chat);
     const flat = kb.inline_keyboard.flat();
     const data = flat.map((b) => b.callback_data);
@@ -236,12 +241,22 @@ describe("keyboards", () => {
     expect(data).toContain("lang:level");
     expect(data).toContain("lang:topic");
     expect(data).toContain("lang:toggle_examples");
+    expect(data).toContain("lang:toggle_refresh_words");
     expect(data).toContain("menu:settings");
     expect(texts).toContain("💬 Примеры: вкл");
+    expect(texts).toContain("🔄 Слова: раз в день");
 
     const off = languageKeyboard({ ...chat, show_examples: false });
     expect(off.inline_keyboard.flat().map((b) => b.text)).toContain(
       "💬 Примеры: выкл",
+    );
+
+    const every = languageKeyboard({
+      ...chat,
+      refresh_words_every_time: true,
+    });
+    expect(every.inline_keyboard.flat().map((b) => b.text)).toContain(
+      "🔄 Слова: каждый раз",
     );
   });
 
@@ -295,20 +310,27 @@ describe("keyboards", () => {
 });
 
 describe("Russian UI copy", () => {
-  it("settings menu shows language summary with level, topic, examples", () => {
+  it("settings menu shows language summary with level, topic, examples, words mode", () => {
     const text = settingsMenuText(chat);
     expect(text).toContain("B2");
     expect(text).toContain("Все темы");
     expect(text).toContain("Язык");
     expect(text).toContain("примеры вкл");
+    expect(text).toContain("слова раз в день");
     expect(text).toContain("08:00");
     expect(text).toContain("Minsk");
 
     const off = settingsMenuText({ ...chat, show_examples: false });
     expect(off).toContain("примеры выкл");
+
+    const every = settingsMenuText({
+      ...chat,
+      refresh_words_every_time: true,
+    });
+    expect(every).toContain("слова каждый раз");
   });
 
-  it("language menu shows level, topic, and examples lines", () => {
+  it("language menu shows level, topic, examples, and words refresh lines", () => {
     const themed = { ...chat, level: "Mix" as const, topic: "tech" as const };
     const text = languageMenuText(themed);
     expect(text).toContain("Микс");
@@ -317,9 +339,17 @@ describe("Russian UI copy", () => {
     expect(text).toContain("Тема");
     expect(text).toContain("Примеры");
     expect(text).toContain("вкл");
+    expect(text).toContain("Слова");
+    expect(text).toContain("раз в день");
 
     const off = languageMenuText({ ...themed, show_examples: false });
     expect(off).toContain("выкл");
+
+    const every = languageMenuText({
+      ...themed,
+      refresh_words_every_time: true,
+    });
+    expect(every).toContain("каждый раз");
   });
 
   it("help mentions язык instead of only уровень", () => {
@@ -371,6 +401,7 @@ describe("lang:toggle_examples callback", () => {
       level: "B2",
       topic: "all",
       show_examples: storedShowExamples,
+      refresh_words_every_time: 0,
       send_time: "08:00",
       paused: 0,
       last_sent_date: null,
@@ -474,5 +505,133 @@ describe("lang:toggle_examples callback", () => {
       c.url.includes("answerCallbackQuery"),
     );
     expect(answer?.body.text).toBe("Примеры: выкл");
+  });
+});
+
+describe("lang:toggle_refresh_words callback", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("flips refresh_words_every_time in D1 and refreshes language submenu", async () => {
+    let storedRefresh = 0;
+    const runs: Array<{ sql: string; binds: unknown[] }> = [];
+
+    const row = () => ({
+      chat_id: 99,
+      city_name: "Minsk",
+      country: "Belarus",
+      latitude: 53.9,
+      longitude: 27.5667,
+      timezone: "Europe/Minsk",
+      level: "B2",
+      topic: "all",
+      show_examples: 0,
+      refresh_words_every_time: storedRefresh,
+      send_time: "08:00",
+      paused: 0,
+      last_sent_date: null,
+      awaiting: null,
+      created_at: "2026-01-01",
+      updated_at: "2026-01-01",
+    });
+
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...binds: unknown[]) {
+            return {
+              async first() {
+                if (sql.includes("SELECT * FROM chats")) return row();
+                return null;
+              },
+              async run() {
+                runs.push({ sql, binds });
+                if (
+                  sql.includes("UPDATE chats SET") &&
+                  sql.includes("refresh_words_every_time = ?")
+                ) {
+                  storedRefresh = Number(binds[0]);
+                }
+                return { success: true };
+              },
+              async all() {
+                return { results: [] };
+              },
+            };
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    } as unknown as D1Database;
+
+    const telegramCalls: Array<{ url: string; body: Record<string, unknown> }> =
+      [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        telegramCalls.push({ url, body });
+        return {
+          json: async () => ({ ok: true, result: true }),
+        };
+      }),
+    );
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: "TEST_TOKEN",
+      DB: db,
+    } as unknown as Env;
+
+    await handleUpdate(env, {
+      update_id: 1,
+      callback_query: {
+        id: "cq-refresh",
+        from: { id: 1, is_bot: false, first_name: "T" },
+        message: {
+          message_id: 51,
+          chat: { id: 99, type: "private" },
+          date: 0,
+        },
+        data: "lang:toggle_refresh_words",
+      },
+    });
+
+    expect(
+      runs.some(
+        (r) =>
+          r.sql.includes("refresh_words_every_time = ?") &&
+          r.binds.includes(1),
+      ),
+    ).toBe(true);
+    expect(storedRefresh).toBe(1);
+
+    const edit = telegramCalls.find((c) =>
+      c.url.includes("editMessageText"),
+    );
+    expect(edit).toBeTruthy();
+    expect(String(edit!.body.text)).toContain("каждый раз");
+    const markup = edit!.body.reply_markup as {
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+    };
+    const flat = markup.inline_keyboard.flat();
+    expect(
+      flat.some(
+        (b) =>
+          b.callback_data === "lang:toggle_refresh_words" &&
+          b.text === "🔄 Слова: каждый раз",
+      ),
+    ).toBe(true);
+
+    const answer = telegramCalls.find((c) =>
+      c.url.includes("answerCallbackQuery"),
+    );
+    expect(answer?.body.text).toBe("Слова: каждый раз");
   });
 });

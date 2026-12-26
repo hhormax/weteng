@@ -9,6 +9,16 @@ export function examplesLabel(on: boolean): string {
   return on ? "вкл" : "выкл";
 }
 
+/** Compact label for settings summary / language menu body. */
+export function wordsRefreshLabel(everyTime: boolean): string {
+  return everyTime ? "каждый раз" : "раз в день";
+}
+
+/** Inline button label for the language submenu toggle. */
+export function wordsRefreshButtonLabel(everyTime: boolean): string {
+  return everyTime ? "🔄 Слова: каждый раз" : "🔄 Слова: раз в день";
+}
+
 export function settingsSummary(chat: ChatSettings): string {
   const status = chat.paused ? "⏸ на паузе" : "✅ активна";
   const loc = chat.country
@@ -17,7 +27,7 @@ export function settingsSummary(chat: ChatSettings): string {
   return [
     `🏙 Город: *${escape(loc)}*`,
     `🗺 Часовой пояс: \`${chat.timezone}\``,
-    `📚 Язык: *${escape(formatLanguageSummary(chat.level, chat.topic))}* · примеры ${examplesLabel(chat.show_examples)}`,
+    `📚 Язык: *${escape(formatLanguageSummary(chat.level, chat.topic))}* · примеры ${examplesLabel(chat.show_examples)} · слова ${wordsRefreshLabel(chat.refresh_words_every_time)}`,
     `⏰ Время: *${chat.send_time}* (местное)`,
     `Статус: ${status}`,
   ].join("\n");
@@ -34,6 +44,7 @@ export function languageMenuText(chat: ChatSettings): string {
     `📊 Уровень: *${escape(formatLevelLabel(chat.level))}*`,
     `🗂 Тема: *${escape(TOPIC_LABELS[chat.topic])}*`,
     `💬 Примеры: *${examplesLabel(chat.show_examples)}*`,
+    `🔄 Слова: *${escape(wordsRefreshLabel(chat.refresh_words_every_time))}*`,
     "",
     "Выбери, что настроить:",
   ].join("\n");
