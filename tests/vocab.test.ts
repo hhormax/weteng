@@ -12,48 +12,69 @@ import {
 } from "../src/vocab/select";
 
 const TOPIC_TAGS = TOPICS.filter((t): t is VocabTopicTag => t !== "all");
+const LEVELS = ["A2", "B1", "B2", "C1"] as const;
+const MIN_PER_BUCKET = 32;
+const MIN_TOTAL = 1024;
 
 describe("vocabulary dataset", () => {
-  it("has at least 50 words per level", () => {
-    const counts = countByLevel();
-    expect(counts.A2).toBeGreaterThanOrEqual(50);
-    expect(counts.B1).toBeGreaterThanOrEqual(50);
-    expect(counts.B2).toBeGreaterThanOrEqual(50);
-    expect(counts.C1).toBeGreaterThanOrEqual(50);
+  it(`has at least ${MIN_TOTAL} unique words`, () => {
+    expect(VOCAB_DATASET.length).toBeGreaterThanOrEqual(MIN_TOTAL);
   });
 
-  it("has a solid set per topic across levels", () => {
-    const byTopic = countByTopic();
-    for (const topic of TOPIC_TAGS) {
-      expect(byTopic[topic]).toBeGreaterThanOrEqual(24);
+  it("has zero duplicate words (case-insensitive)", () => {
+    const seen = new Map<string, string>();
+    const dups: string[] = [];
+    for (const w of VOCAB_DATASET) {
+      const key = w.word.toLowerCase();
+      if (seen.has(key)) {
+        dups.push(`${w.word} (${seen.get(key)} vs ${w.level}/${w.topic})`);
+      } else {
+        seen.set(key, `${w.level}/${w.topic}`);
+      }
     }
+    expect(dups, dups.join("; ")).toEqual([]);
+    expect(seen.size).toBe(VOCAB_DATASET.length);
   });
 
-  it("covers every (level, topic) with at least 3 words", () => {
+  it(`covers every (level, topic) with at least ${MIN_PER_BUCKET} words`, () => {
     const matrix = countByLevelAndTopic();
-    for (const level of ["A2", "B1", "B2", "C1"] as const) {
+    for (const level of LEVELS) {
       for (const topic of TOPIC_TAGS) {
         expect(
           matrix[level][topic],
           `${level}/${topic}`,
-        ).toBeGreaterThanOrEqual(3);
+        ).toBeGreaterThanOrEqual(MIN_PER_BUCKET);
       }
     }
   });
 
-  it("has unique ids, topic tags, and required fields", () => {
+  it("has at least 256 words per level (8 topics × 32)", () => {
+    const counts = countByLevel();
+    for (const level of LEVELS) {
+      expect(counts[level]).toBeGreaterThanOrEqual(MIN_PER_BUCKET * 8);
+    }
+  });
+
+  it("has at least 128 words per topic (4 levels × 32)", () => {
+    const byTopic = countByTopic();
+    for (const topic of TOPIC_TAGS) {
+      expect(byTopic[topic]).toBeGreaterThanOrEqual(MIN_PER_BUCKET * 4);
+    }
+  });
+
+  it("has unique ids, topic tags, and required non-empty fields", () => {
     const ids = new Set<string>();
     for (const w of VOCAB_DATASET) {
-      expect(w.id).toBeTruthy();
-      expect(w.word).toBeTruthy();
-      expect(w.ipa).toBeTruthy();
-      expect(w.pos).toBeTruthy();
-      expect(w.translation).toBeTruthy();
-      expect(w.exampleEn).toBeTruthy();
-      expect(w.exampleRu).toBeTruthy();
+      expect(w.id.trim(), `id for ${w.word}`).toBeTruthy();
+      expect(w.word.trim(), `word`).toBeTruthy();
+      expect(w.ipa.trim(), `ipa for ${w.word}`).toBeTruthy();
+      expect(w.pos.trim(), `pos for ${w.word}`).toBeTruthy();
+      expect(w.translation.trim(), `translation for ${w.word}`).toBeTruthy();
+      expect(w.exampleEn.trim(), `exampleEn for ${w.word}`).toBeTruthy();
+      expect(w.exampleRu.trim(), `exampleRu for ${w.word}`).toBeTruthy();
       expect(TOPIC_TAGS).toContain(w.topic);
-      expect(["A2", "B1", "B2", "C1"]).toContain(w.level);
-      expect(ids.has(w.id)).toBe(false);
+      expect(LEVELS).toContain(w.level);
+      expect(ids.has(w.id), `duplicate id ${w.id}`).toBe(false);
       ids.add(w.id);
     }
   });
@@ -133,9 +154,6 @@ describe("selectVocabulary", () => {
   });
 
   it("widens level within topic when exact pool is tiny", () => {
-    // Force widen path by requesting a filter that would be tiny if dataset
-    // were sparse — with our dataset every combo has 8, so verify widen
-    // helper still returns exact pool when large enough.
     const exact = wordsForFilter({ level: "C1", topic: "ai" }, 3);
     expect(exact.widenedLevel).toBe(false);
     expect(exact.words.length).toBeGreaterThanOrEqual(3);
