@@ -31,7 +31,7 @@ import {
   languageMenuText,
   settingsMenuText,
 } from "../src/messages/ru";
-import type { ChatSettings } from "../src/types";
+import { allTopicsSelected, type ChatSettings } from "../src/types";
 
 const chat: ChatSettings = {
   chat_id: 1,
@@ -41,7 +41,7 @@ const chat: ChatSettings = {
   longitude: 27.5667,
   timezone: "Europe/Minsk",
   level: "B2",
-  topic: "all",
+  topics: allTopicsSelected(),
   show_examples: true,
   refresh_words_every_time: false,
   send_time: "08:00",
@@ -67,9 +67,13 @@ describe("resolveCallbackAction", () => {
       kind: "level",
       value: "B2",
     });
-    expect(resolveCallbackAction("topic:ai")).toEqual({
+    expect(resolveCallbackAction("topic:toggle:ai")).toEqual({
       kind: "topic",
-      value: "ai",
+      value: "toggle:ai",
+    });
+    expect(resolveCallbackAction("topic:all")).toEqual({
+      kind: "topic",
+      value: "all",
     });
     expect(resolveCallbackAction("time:08:30")).toEqual({
       kind: "time",
@@ -282,23 +286,38 @@ describe("keyboards", () => {
     expect(mix?.text).toContain("Микс");
   });
 
-  it("topic keyboard lists all topics and backs to language", () => {
-    const kb = topicKeyboard("ai");
+  it("topic keyboard is a multi-select checklist with Все and Назад", () => {
+    const kb = topicKeyboard(["ai"]);
     const flat = kb.inline_keyboard.flat();
     const data = flat.map((b) => b.callback_data);
+    expect(data).toContain("topic:toggle:ai");
+    expect(data).toContain("topic:toggle:tech");
+    expect(data).toContain("topic:toggle:nature");
+    expect(data).toContain("topic:toggle:science");
+    expect(data).toContain("topic:toggle:business");
+    expect(data).toContain("topic:toggle:trading");
+    expect(data).toContain("topic:toggle:travel");
+    expect(data).toContain("topic:toggle:everyday");
+    expect(data).toContain("topic:toggle:society");
     expect(data).toContain("topic:all");
-    expect(data).toContain("topic:ai");
-    expect(data).toContain("topic:tech");
-    expect(data).toContain("topic:nature");
-    expect(data).toContain("topic:science");
-    expect(data).toContain("topic:business");
-    expect(data).toContain("topic:trading");
-    expect(data).toContain("topic:travel");
-    expect(data).toContain("topic:everyday");
-    expect(data).toContain("topic:society");
     expect(data).toContain("menu:language");
-    const ai = flat.find((b) => b.callback_data === "topic:ai");
-    expect(ai?.text).toContain("✅");
+    expect(data).not.toContain("topic:ai");
+
+    const ai = flat.find((b) => b.callback_data === "topic:toggle:ai");
+    expect(ai?.text.startsWith("✅")).toBe(true);
+    const tech = flat.find((b) => b.callback_data === "topic:toggle:tech");
+    expect(tech?.text.startsWith("⬜")).toBe(true);
+
+    const allSelected = topicKeyboard(allTopicsSelected());
+    for (const btn of allSelected.inline_keyboard.flat()) {
+      if (btn.callback_data?.startsWith("topic:toggle:")) {
+        expect(btn.text.startsWith("✅")).toBe(true);
+      }
+    }
+    const allBtn = allSelected.inline_keyboard
+      .flat()
+      .find((b) => b.callback_data === "topic:all");
+    expect(allBtn?.text).toContain("✅");
   });
 
   it("time keyboard has presets and custom", () => {
@@ -338,7 +357,11 @@ describe("Russian UI copy", () => {
   });
 
   it("language menu shows level, topic, examples, and words refresh lines", () => {
-    const themed = { ...chat, level: "Mix" as const, topic: "tech" as const };
+    const themed = {
+      ...chat,
+      level: "Mix" as const,
+      topics: ["tech"] as const,
+    };
     const text = languageMenuText(themed);
     expect(text).toContain("Микс");
     expect(text).toContain("Технологии и IT");
@@ -348,6 +371,12 @@ describe("Russian UI copy", () => {
     expect(text).toContain("вкл");
     expect(text).toContain("Слова");
     expect(text).toContain("раз в день");
+
+    const multi = languageMenuText({
+      ...chat,
+      topics: ["ai", "tech", "nature"],
+    });
+    expect(multi).toContain("3 темы");
 
     const off = languageMenuText({ ...themed, show_examples: false });
     expect(off).toContain("выкл");
@@ -407,6 +436,7 @@ describe("lang:toggle_examples callback", () => {
       timezone: "Europe/Minsk",
       level: "B2",
       topic: "all",
+      topics: "all",
       show_examples: storedShowExamples,
       refresh_words_every_time: 0,
       send_time: "08:00",
@@ -534,6 +564,7 @@ describe("lang:toggle_refresh_words callback", () => {
       timezone: "Europe/Minsk",
       level: "B2",
       topic: "all",
+      topics: "all",
       show_examples: 0,
       refresh_words_every_time: storedRefresh,
       send_time: "08:00",
@@ -640,5 +671,178 @@ describe("lang:toggle_refresh_words callback", () => {
       c.url.includes("answerCallbackQuery"),
     );
     expect(answer?.body.text).toBe("Слова: каждый раз");
+  });
+});
+
+describe("topic:toggle / topic:all callbacks", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function makeTopicEnv(initialTopics: string) {
+    let storedTopics = initialTopics;
+    const runs: Array<{ sql: string; binds: unknown[] }> = [];
+
+    const row = () => ({
+      chat_id: 99,
+      city_name: "Minsk",
+      country: "Belarus",
+      latitude: 53.9,
+      longitude: 27.5667,
+      timezone: "Europe/Minsk",
+      level: "B2",
+      topic: storedTopics.includes(",") ? "all" : storedTopics,
+      topics: storedTopics,
+      show_examples: 0,
+      refresh_words_every_time: 0,
+      send_time: "08:00",
+      paused: 0,
+      last_sent_date: null,
+      awaiting: null,
+      created_at: "2026-01-01",
+      updated_at: "2026-01-01",
+    });
+
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...binds: unknown[]) {
+            return {
+              async first() {
+                if (sql.includes("SELECT * FROM chats")) return row();
+                return null;
+              },
+              async run() {
+                runs.push({ sql, binds });
+                if (sql.includes("UPDATE chats SET") && sql.includes("topics = ?")) {
+                  storedTopics = String(binds[0]);
+                }
+                return { success: true };
+              },
+              async all() {
+                return { results: [] };
+              },
+            };
+          },
+        };
+      },
+      async batch() {
+        return [];
+      },
+    } as unknown as D1Database;
+
+    const telegramCalls: Array<{ url: string; body: Record<string, unknown> }> =
+      [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        telegramCalls.push({ url, body });
+        return {
+          json: async () => ({ ok: true, result: true }),
+        };
+      }),
+    );
+
+    return {
+      env: {
+        TELEGRAM_BOT_TOKEN: "TEST_TOKEN",
+        DB: db,
+      } as unknown as Env,
+      runs,
+      getTopics: () => storedTopics,
+      telegramCalls,
+    };
+  }
+
+  it("toggles a topic on and edits the checklist in place", async () => {
+    const { env, getTopics, telegramCalls } = makeTopicEnv("ai");
+
+    await handleUpdate(env, {
+      update_id: 1,
+      callback_query: {
+        id: "cq-toggle",
+        from: { id: 1, is_bot: false, first_name: "T" },
+        message: {
+          message_id: 60,
+          chat: { id: 99, type: "private" },
+          date: 0,
+        },
+        data: "topic:toggle:tech",
+      },
+    });
+
+    expect(getTopics()).toBe("ai,tech");
+    const edit = telegramCalls.find((c) => c.url.includes("editMessageText"));
+    expect(edit).toBeTruthy();
+    expect(String(edit!.body.text)).toContain("2 темы");
+    const markup = edit!.body.reply_markup as {
+      inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+    };
+    const flat = markup.inline_keyboard.flat();
+    expect(
+      flat.find((b) => b.callback_data === "topic:toggle:ai")?.text.startsWith(
+        "✅",
+      ),
+    ).toBe(true);
+    expect(
+      flat.find((b) => b.callback_data === "topic:toggle:tech")?.text.startsWith(
+        "✅",
+      ),
+    ).toBe(true);
+  });
+
+  it("blocks unchecking the last topic with a toast", async () => {
+    const { env, getTopics, telegramCalls, runs } = makeTopicEnv("ai");
+
+    await handleUpdate(env, {
+      update_id: 2,
+      callback_query: {
+        id: "cq-last",
+        from: { id: 1, is_bot: false, first_name: "T" },
+        message: {
+          message_id: 61,
+          chat: { id: 99, type: "private" },
+          date: 0,
+        },
+        data: "topic:toggle:ai",
+      },
+    });
+
+    expect(getTopics()).toBe("ai");
+    expect(runs.some((r) => r.sql.includes("topics = ?"))).toBe(false);
+    expect(
+      telegramCalls.some((c) => c.url.includes("editMessageText")),
+    ).toBe(false);
+    const answer = telegramCalls.find((c) =>
+      c.url.includes("answerCallbackQuery"),
+    );
+    expect(answer?.body.text).toBe("Нужна хотя бы одна тема");
+  });
+
+  it("topic:all selects every topic", async () => {
+    const { env, getTopics, telegramCalls } = makeTopicEnv("ai");
+
+    await handleUpdate(env, {
+      update_id: 3,
+      callback_query: {
+        id: "cq-all",
+        from: { id: 1, is_bot: false, first_name: "T" },
+        message: {
+          message_id: 62,
+          chat: { id: 99, type: "private" },
+          date: 0,
+        },
+        data: "topic:all",
+      },
+    });
+
+    expect(getTopics()).toBe("all");
+    const edit = telegramCalls.find((c) => c.url.includes("editMessageText"));
+    expect(String(edit!.body.text)).toContain("Все темы");
   });
 });

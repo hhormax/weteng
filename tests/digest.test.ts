@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChatSettings, VocabTopic } from "../src/types";
-import type { WeatherSnapshot } from "../src/types";
+import type { ChatSettings, TopicSelection, WeatherSnapshot } from "../src/types";
+import { isAllTopics, serializeTopics } from "../src/types";
 
 vi.mock("../src/weather/open-meteo", () => ({
   fetchWeather: vi.fn(),
@@ -24,6 +24,7 @@ import {
   upsertDailyWords,
 } from "../src/db/chats";
 import { VOCAB_DATASET } from "../src/vocab/dataset";
+import { allTopicsSelected } from "../src/types";
 
 const chat: ChatSettings = {
   chat_id: 1,
@@ -33,7 +34,7 @@ const chat: ChatSettings = {
   longitude: 27.5667,
   timezone: "Europe/Minsk",
   level: "B2",
-  topic: "all",
+  topics: allTopicsSelected(),
   show_examples: true,
   refresh_words_every_time: false,
   send_time: "08:00",
@@ -63,11 +64,15 @@ const weather: WeatherSnapshot = {
   humidity: 82,
 };
 
-function wordsForTopic(topic: VocabTopic, level: ChatSettings["level"] = "B2") {
+function wordsForTopics(
+  topics: TopicSelection,
+  level: ChatSettings["level"] = "B2",
+) {
+  const allowed = isAllTopics(topics) ? null : new Set(topics);
   return VOCAB_DATASET.filter(
     (w) =>
       (level === "Mix" || w.level === level) &&
-      (topic === "all" || w.topic === topic),
+      (allowed === null || allowed.has(w.topic)),
   );
 }
 
@@ -107,23 +112,22 @@ describe("daily word cache (once per day)", () => {
     vi.setSystemTime(new Date("2026-12-26T06:00:00Z"));
     vi.mocked(fetchWeather).mockResolvedValue(weather);
 
-    const pool = wordsForTopic("ai");
+    const pool = wordsForTopics(["ai"]);
     const fixed = [pool[0]!, pool[1]!, pool[2]!];
-    // First pick: always take index 0 from remaining → first 3 of pool
     vi.spyOn(Math, "random").mockReturnValue(0);
 
     const cache = new Map<string, string[]>();
     const sent = new Set<string>();
 
     vi.mocked(getDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         return cache.get(key) ?? null;
       },
     );
     vi.mocked(upsertDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic, wordIds) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         cache.set(key, [...wordIds]);
       },
     );
@@ -133,7 +137,7 @@ describe("daily word cache (once per day)", () => {
     });
 
     const env = { DB: {} } as Env;
-    const aiChat = { ...chat, topic: "ai" as const };
+    const aiChat = { ...chat, topics: ["ai"] as TopicSelection };
 
     await sendDigest(env, tg as never, aiChat, { markSentDate: false });
     const firstIds = [...sent];
@@ -161,14 +165,14 @@ describe("daily word cache (once per day)", () => {
     const sent = new Set<string>();
 
     vi.mocked(getDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         return cache.get(key) ?? null;
       },
     );
     vi.mocked(upsertDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic, wordIds) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         cache.set(key, [...wordIds]);
       },
     );
@@ -178,8 +182,8 @@ describe("daily word cache (once per day)", () => {
     });
 
     const env = { DB: {} } as Env;
-    const topicA = { ...chat, topic: "ai" as const };
-    const topicB = { ...chat, topic: "nature" as const };
+    const topicA = { ...chat, topics: ["ai"] as TopicSelection };
+    const topicB = { ...chat, topics: ["nature"] as TopicSelection };
 
     await sendDigest(env, tg as never, topicA, { markSentDate: false });
     const wordsA = cache.get("1|2026-12-26|B2|ai")!;
@@ -194,8 +198,63 @@ describe("daily word cache (once per day)", () => {
     expect(backToA.fromCache).toBe(true);
     expect(backToA.wordIds.map((w) => w.id)).toEqual(wordsA);
 
-    // B was freshly selected once; returning to A must not re-mark
     expect(markWordsSent).toHaveBeenCalledTimes(2);
+  });
+
+  it("multi-topic selection uses canonical key and restores on switch-back", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-26T06:00:00Z"));
+    vi.mocked(fetchWeather).mockResolvedValue(weather);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const cache = new Map<string, string[]>();
+    const sent = new Set<string>();
+
+    vi.mocked(getDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topicsKey) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
+        return cache.get(key) ?? null;
+      },
+    );
+    vi.mocked(upsertDailyWords).mockImplementation(
+      async (_db, chatId, localDate, level, topicsKey, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
+        cache.set(key, [...wordIds]);
+      },
+    );
+    vi.mocked(getSentWordIds).mockImplementation(async () => new Set(sent));
+    vi.mocked(markWordsSent).mockImplementation(async (_db, _chatId, words) => {
+      for (const w of words) sent.add(w.id);
+    });
+
+    const env = { DB: {} } as Env;
+    const multi = {
+      ...chat,
+      topics: ["tech", "ai"] as TopicSelection,
+    };
+    const key = serializeTopics(multi.topics);
+    expect(key).toBe("ai,tech");
+
+    await sendDigest(env, tg as never, multi, { markSentDate: false });
+    const wordsMulti = cache.get(`1|2026-12-26|B2|${key}`)!;
+    expect(wordsMulti).toHaveLength(3);
+
+    // Words must come from the selected topics only
+    for (const id of wordsMulti) {
+      const w = VOCAB_DATASET.find((x) => x.id === id)!;
+      expect(["ai", "tech"]).toContain(w.topic);
+    }
+
+    await sendDigest(
+      env,
+      tg as never,
+      { ...chat, topics: ["nature"] },
+      { markSentDate: false },
+    );
+
+    const back = await buildDigestMessage(env, multi);
+    expect(back.fromCache).toBe(true);
+    expect(back.wordIds.map((w) => w.id)).toEqual(wordsMulti);
   });
 
   it("next local_date picks 3 new words", async () => {
@@ -208,14 +267,14 @@ describe("daily word cache (once per day)", () => {
     const sent = new Set<string>();
 
     vi.mocked(getDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         return cache.get(key) ?? null;
       },
     );
     vi.mocked(upsertDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic, wordIds) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         cache.set(key, [...wordIds]);
       },
     );
@@ -225,7 +284,7 @@ describe("daily word cache (once per day)", () => {
     });
 
     const env = { DB: {} } as Env;
-    const aiChat = { ...chat, topic: "ai" as const };
+    const aiChat = { ...chat, topics: ["ai"] as TopicSelection };
 
     await sendDigest(env, tg as never, aiChat, { markSentDate: false });
     const day1 = cache.get("1|2026-12-26|B2|ai")!;
@@ -249,21 +308,20 @@ describe("refresh_words_every_time = true", () => {
     const cache = new Map<string, string[]>();
     const sent = new Set<string>();
     let randomCalls = 0;
-    // Alternate picks so consecutive selects differ when pool is large
     vi.spyOn(Math, "random").mockImplementation(() => {
       randomCalls += 1;
       return randomCalls % 2 === 1 ? 0 : 0.5;
     });
 
     vi.mocked(getDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         return cache.get(key) ?? null;
       },
     );
     vi.mocked(upsertDailyWords).mockImplementation(
-      async (_db, chatId, localDate, level, topic, wordIds) => {
-        const key = `${chatId}|${localDate}|${level}|${topic}`;
+      async (_db, chatId, localDate, level, topicsKey, wordIds) => {
+        const key = `${chatId}|${localDate}|${level}|${topicsKey}`;
         cache.set(key, [...wordIds]);
       },
     );
@@ -278,7 +336,7 @@ describe("refresh_words_every_time = true", () => {
     };
     const everyTime = {
       ...chat,
-      topic: "ai" as const,
+      topics: ["ai"] as TopicSelection,
       refresh_words_every_time: true,
     };
 

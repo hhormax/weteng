@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOPICS, type VocabTopicTag } from "../src/types";
+import { TOPIC_TAGS, allTopicsSelected } from "../src/types";
 import { VOCAB_DATASET } from "../src/vocab/dataset";
 import {
   countByLevel,
@@ -11,8 +11,6 @@ import {
   wordsForFilter,
   wordsForLevel,
 } from "../src/vocab/select";
-
-const TOPIC_TAGS = TOPICS.filter((t): t is VocabTopicTag => t !== "all");
 const LEVELS = ["A2", "B1", "B2", "C1"] as const;
 const MIN_PER_BUCKET = 32;
 const MIN_TOTAL = 1152;
@@ -83,10 +81,10 @@ describe("vocabulary dataset", () => {
 
 describe("selectVocabulary", () => {
   it("returns 3 words not in sent set for level+topic", () => {
-    const pool = wordsForFilter({ level: "B2", topic: "ai" }).words;
+    const pool = wordsForFilter({ level: "B2", topics: ["ai"] }).words;
     const sent = new Set(pool.slice(0, 2).map((w) => w.id));
     const { words, exhausted } = selectVocabulary(
-      { level: "B2", topic: "ai" },
+      { level: "B2", topics: ["ai"] },
       sent,
       3,
     );
@@ -101,7 +99,7 @@ describe("selectVocabulary", () => {
 
   it("filters by topic when topic is set", () => {
     const { words } = selectVocabulary(
-      { level: "Mix", topic: "nature" },
+      { level: "Mix", topics: ["nature"] },
       new Set(),
       3,
     );
@@ -109,6 +107,35 @@ describe("selectVocabulary", () => {
     for (const w of words) {
       expect(w.topic).toBe("nature");
     }
+  });
+
+  it("draws only from selected multi-topic pool", () => {
+    const { words } = selectVocabulary(
+      { level: "B2", topics: ["ai", "tech"] },
+      new Set(),
+      3,
+    );
+    expect(words).toHaveLength(3);
+    for (const w of words) {
+      expect(["ai", "tech"]).toContain(w.topic);
+    }
+
+    const pool = wordsForFilter({ level: "B2", topics: ["ai", "nature"] }).words;
+    expect(pool.every((w) => w.topic === "ai" || w.topic === "nature")).toBe(
+      true,
+    );
+    expect(pool.some((w) => w.topic === "ai")).toBe(true);
+    expect(pool.some((w) => w.topic === "nature")).toBe(true);
+    expect(pool.some((w) => w.topic === "tech")).toBe(false);
+  });
+
+  it("all topics selection matches full level pool", () => {
+    const all = wordsForFilter({
+      level: "B1",
+      topics: allTopicsSelected(),
+    }).words;
+    const legacy = wordsForLevel("B1");
+    expect(all.length).toBe(legacy.length);
   });
 
   it("does not repeat until pool exhausted", () => {
@@ -130,10 +157,10 @@ describe("selectVocabulary", () => {
   });
 
   it("signals exhaustion when fewer than 3 unseen remain", () => {
-    const pool = wordsForFilter({ level: "B1", topic: "tech" }).words;
+    const pool = wordsForFilter({ level: "B1", topics: ["tech"] }).words;
     const sent = new Set(pool.slice(0, pool.length - 2).map((w) => w.id));
     const { words, exhausted } = selectVocabulary(
-      { level: "B1", topic: "tech" },
+      { level: "B1", topics: ["tech"] },
       sent,
       3,
     );
@@ -142,7 +169,10 @@ describe("selectVocabulary", () => {
   });
 
   it("resets when pool is fully exhausted", () => {
-    const pool = wordsForFilter({ level: "B1", topic: "all" }).words;
+    const pool = wordsForFilter({
+      level: "B1",
+      topics: allTopicsSelected(),
+    }).words;
     const sent = new Set(pool.map((w) => w.id));
     const { words, exhausted } = selectVocabulary("B1", sent, 3);
     expect(exhausted).toBe(true);
@@ -155,11 +185,11 @@ describe("selectVocabulary", () => {
   });
 
   it("widens level within topic when exact pool is tiny", () => {
-    const exact = wordsForFilter({ level: "C1", topic: "ai" }, 3);
+    const exact = wordsForFilter({ level: "C1", topics: ["ai"] }, 3);
     expect(exact.widenedLevel).toBe(false);
     expect(exact.words.length).toBeGreaterThanOrEqual(3);
 
-    const widened = wordsForFilter({ level: "C1", topic: "ai" }, 1000);
+    const widened = wordsForFilter({ level: "C1", topics: ["ai"] }, 1000);
     expect(widened.widenedLevel).toBe(true);
     expect(widened.words.every((w) => w.topic === "ai")).toBe(true);
     expect(widened.words.length).toBeGreaterThan(exact.words.length);
@@ -190,7 +220,7 @@ describe("formatVocabBlock", () => {
   it("omits example sentence and translation when showExamples is false", () => {
     const sample = VOCAB_DATASET.filter((w) => w.level === "B2").slice(0, 1);
     const w = sample[0]!;
-    const text = formatVocabBlock(sample, "all", false);
+    const text = formatVocabBlock(sample, allTopicsSelected(), false);
     expect(text).toContain(w.word);
     expect(text).toContain(w.translation);
     expect(text).toContain(w.ipa);
@@ -204,7 +234,7 @@ describe("formatVocabBlock", () => {
     const sample = VOCAB_DATASET.filter((w) => w.level === "B2").slice(0, 1);
     const w = sample[0]!;
     const withDefault = formatVocabBlock(sample);
-    const withTrue = formatVocabBlock(sample, "all", true);
+    const withTrue = formatVocabBlock(sample, allTopicsSelected(), true);
     expect(withDefault).toContain(`💬 ${w.exampleEn}`);
     expect(withDefault).toContain(`↳ ${w.exampleRu}`);
     expect(withTrue).toContain(w.exampleEn);
@@ -213,7 +243,15 @@ describe("formatVocabBlock", () => {
 
   it("shows topic label when a specific topic is selected", () => {
     const sample = VOCAB_DATASET.filter((w) => w.topic === "ai").slice(0, 1);
-    const text = formatVocabBlock(sample, "ai");
+    const text = formatVocabBlock(sample, ["ai"]);
     expect(text).toContain("ИИ и ML");
+  });
+
+  it("shows compact multi-topic count in title", () => {
+    const sample = VOCAB_DATASET.filter(
+      (w) => w.topic === "ai" || w.topic === "tech",
+    ).slice(0, 1);
+    const text = formatVocabBlock(sample, ["ai", "tech"]);
+    expect(text).toContain("2 темы");
   });
 });

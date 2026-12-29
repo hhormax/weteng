@@ -1,11 +1,12 @@
 import { wordsRefreshButtonLabel } from "../messages/ru";
-import type { ChatSettings, EnglishLevel, VocabTopic } from "../types";
+import type { ChatSettings, EnglishLevel, TopicSelection } from "../types";
 import {
   LEVELS,
   TIME_PRESETS,
   TOPIC_LABELS,
-  TOPICS,
+  TOPIC_TAGS,
   formatLevelLabel,
+  isAllTopics,
 } from "../types";
 import type { InlineKeyboardMarkup, ReplyKeyboardMarkup } from "./api";
 
@@ -81,18 +82,24 @@ export function levelKeyboard(current: EnglishLevel): InlineKeyboardMarkup {
   };
 }
 
-export function topicKeyboard(current: VocabTopic): InlineKeyboardMarkup {
+/** Multi-select checklist: ✅ included, ⬜ excluded. */
+export function topicKeyboard(selected: TopicSelection): InlineKeyboardMarkup {
+  const set = new Set(selected);
   const rows: InlineKeyboardMarkup["inline_keyboard"] = [];
-  for (const topic of TOPICS) {
-    const label = TOPIC_LABELS[topic];
+  for (const topic of TOPIC_TAGS) {
+    const mark = set.has(topic) ? "✅" : "⬜";
     rows.push([
       {
-        text: topic === current ? `✅ ${label}` : label,
-        callback_data: `topic:${topic}`,
+        text: `${mark} ${TOPIC_LABELS[topic]}`,
+        callback_data: `topic:toggle:${topic}`,
       },
     ]);
   }
-  rows.push([{ text: "« Назад", callback_data: "menu:language" }]);
+  const allLabel = isAllTopics(selected) ? "✅ Все" : "Все";
+  rows.push([
+    { text: allLabel, callback_data: "topic:all" },
+    { text: "« Назад", callback_data: "menu:language" },
+  ]);
   return { inline_keyboard: rows };
 }
 
