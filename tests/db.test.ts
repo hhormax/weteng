@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { mapRow } from "../src/db/chats";
 import {
+  allTopicsSelected,
   normalizeRefreshWordsEveryTime,
   normalizeShowExamples,
   normalizeTopic,
+  normalizeTopics,
+  parseTopics,
+  serializeTopics,
+  toggleTopicSelection,
 } from "../src/types";
 
-describe("normalizeTopic", () => {
-  it("keeps known topics", () => {
+describe("normalizeTopic (legacy)", () => {
+  it("keeps known single topics", () => {
     expect(normalizeTopic("ai")).toBe("ai");
     expect(normalizeTopic("all")).toBe("all");
     expect(normalizeTopic("trading")).toBe("trading");
@@ -19,6 +24,57 @@ describe("normalizeTopic", () => {
     expect(normalizeTopic(null)).toBe("all");
     expect(normalizeTopic("")).toBe("all");
     expect(normalizeTopic("unknown")).toBe("all");
+    expect(normalizeTopic("ai,tech")).toBe("all");
+  });
+});
+
+describe("parseTopics / serializeTopics / toggle", () => {
+  it("parses all / empty / unknown as all topics", () => {
+    expect(parseTopics("all")).toEqual(allTopicsSelected());
+    expect(parseTopics(null)).toEqual(allTopicsSelected());
+    expect(parseTopics(undefined)).toEqual(allTopicsSelected());
+    expect(parseTopics("")).toEqual(allTopicsSelected());
+    expect(parseTopics("nope")).toEqual(allTopicsSelected());
+  });
+
+  it("migrates legacy single topic values", () => {
+    expect(parseTopics("ai")).toEqual(["ai"]);
+    expect(parseTopics("nature")).toEqual(["nature"]);
+    expect(normalizeTopics(null, "tech")).toEqual(["tech"]);
+    expect(normalizeTopics(undefined, "all")).toEqual(allTopicsSelected());
+    expect(normalizeTopics(undefined, null)).toEqual(allTopicsSelected());
+  });
+
+  it("parses multi-select and canonicalizes sort order", () => {
+    expect(parseTopics("tech,ai")).toEqual(["ai", "tech"]);
+    expect(parseTopics("society,ai,nature")).toEqual([
+      "ai",
+      "nature",
+      "society",
+    ]);
+  });
+
+  it("serializes all → all, one → tag, many → sorted csv", () => {
+    expect(serializeTopics(allTopicsSelected())).toBe("all");
+    expect(serializeTopics(["ai"])).toBe("ai");
+    expect(serializeTopics(["tech", "ai"])).toBe("ai,tech");
+    expect(serializeTopics(parseTopics("ai,tech"))).toBe("ai,tech");
+  });
+
+  it("toggle adds/removes and blocks unchecking the last topic", () => {
+    const added = toggleTopicSelection(["ai"], "tech");
+    expect(added).toEqual({ ok: true, topics: ["ai", "tech"] });
+
+    const removed = toggleTopicSelection(["ai", "tech"], "ai");
+    expect(removed).toEqual({ ok: true, topics: ["tech"] });
+
+    const blocked = toggleTopicSelection(["tech"], "tech");
+    expect(blocked).toEqual({ ok: false, topics: ["tech"] });
+  });
+
+  it("prefers topics column over legacy topic", () => {
+    expect(normalizeTopics("ai,nature", "tech")).toEqual(["ai", "nature"]);
+    expect(normalizeTopics("all", "ai")).toEqual(allTopicsSelected());
   });
 });
 
@@ -50,7 +106,7 @@ describe("normalizeRefreshWordsEveryTime", () => {
   });
 });
 
-describe("mapRow topic / show_examples / refresh_words backwards compatibility", () => {
+describe("mapRow topics / show_examples / refresh_words backwards compatibility", () => {
   const base = {
     chat_id: 42,
     city_name: "Minsk",
@@ -67,18 +123,32 @@ describe("mapRow topic / show_examples / refresh_words backwards compatibility",
     updated_at: "2026-01-01",
   };
 
-  it("defaults missing topic column to all", () => {
+  it("defaults missing topics+topic columns to all topics", () => {
     const chat = mapRow({ ...base });
-    expect(chat.topic).toBe("all");
+    expect(chat.topics).toEqual(allTopicsSelected());
   });
 
-  it("defaults null/unknown topic values to all", () => {
-    expect(mapRow({ ...base, topic: null }).topic).toBe("all");
-    expect(mapRow({ ...base, topic: "nope" }).topic).toBe("all");
+  it("migrates legacy topic column when topics is missing", () => {
+    expect(mapRow({ ...base, topic: "nature" }).topics).toEqual(["nature"]);
+    expect(mapRow({ ...base, topic: "all" }).topics).toEqual(
+      allTopicsSelected(),
+    );
+    expect(mapRow({ ...base, topic: null }).topics).toEqual(
+      allTopicsSelected(),
+    );
+    expect(mapRow({ ...base, topic: "nope" }).topics).toEqual(
+      allTopicsSelected(),
+    );
   });
 
-  it("preserves a valid topic", () => {
-    expect(mapRow({ ...base, topic: "nature" }).topic).toBe("nature");
+  it("reads multi-select topics column", () => {
+    expect(mapRow({ ...base, topics: "ai,tech" }).topics).toEqual([
+      "ai",
+      "tech",
+    ]);
+    expect(mapRow({ ...base, topics: "all" }).topics).toEqual(
+      allTopicsSelected(),
+    );
   });
 
   it("defaults missing/null show_examples to false", () => {
@@ -108,10 +178,11 @@ describe("mapRow topic / show_examples / refresh_words backwards compatibility",
   });
 });
 
-describe("updateChat topic / show_examples / refresh persistence (mock D1)", () => {
-  it("writes topic, show_examples, refresh_words in UPDATE and INSERT defaults", async () => {
+describe("updateChat topics / show_examples / refresh persistence (mock D1)", () => {
+  it("writes topics, show_examples, refresh_words in UPDATE and INSERT defaults", async () => {
     const runs: Array<{ sql: string; binds: unknown[] }> = [];
     let storedTopic: string | undefined;
+    let storedTopics: string | undefined;
     let storedShowExamples: number | undefined;
     let storedRefresh: number | undefined;
 
@@ -122,10 +193,9 @@ describe("updateChat topic / show_examples / refresh persistence (mock D1)", () 
             return {
               async first() {
                 if (sql.includes("SELECT * FROM chats")) {
-                  if (storedTopic === undefined && !sql.includes("WHERE")) {
+                  if (storedTopics === undefined && storedTopic === undefined) {
                     return null;
                   }
-                  if (storedTopic === undefined) return null;
                   return {
                     chat_id: 7,
                     city_name: "Minsk",
@@ -134,7 +204,8 @@ describe("updateChat topic / show_examples / refresh persistence (mock D1)", () 
                     longitude: 27.5667,
                     timezone: "Europe/Minsk",
                     level: "B2",
-                    topic: storedTopic,
+                    topic: storedTopic ?? "all",
+                    topics: storedTopics ?? "all",
                     show_examples: storedShowExamples ?? 0,
                     refresh_words_every_time: storedRefresh ?? 0,
                     send_time: "08:00",
@@ -150,13 +221,17 @@ describe("updateChat topic / show_examples / refresh persistence (mock D1)", () 
               async run() {
                 runs.push({ sql, binds });
                 if (sql.includes("INSERT INTO chats")) {
-                  // binds: chatId, city…timezone, level, topic, show_examples, refresh, send_time
+                  // chatId, city…timezone, level, topic, topics, show_examples, refresh, send_time
                   storedTopic = String(binds[7] ?? "all");
-                  storedShowExamples = Number(binds[8] ?? 0);
-                  storedRefresh = Number(binds[9] ?? 0);
+                  storedTopics = String(binds[8] ?? "all");
+                  storedShowExamples = Number(binds[9] ?? 0);
+                  storedRefresh = Number(binds[10] ?? 0);
                 }
-                if (sql.includes("UPDATE chats SET") && sql.includes("topic = ?")) {
-                  storedTopic = String(binds[0]);
+                if (sql.includes("UPDATE chats SET") && sql.includes("topics = ?")) {
+                  storedTopics = String(binds[0]);
+                  if (sql.includes("topic = ?")) {
+                    storedTopic = String(binds[1]);
+                  }
                 }
                 if (
                   sql.includes("UPDATE chats SET") &&
@@ -186,25 +261,29 @@ describe("updateChat topic / show_examples / refresh persistence (mock D1)", () 
 
     const { ensureChat, updateChat } = await import("../src/db/chats");
 
-    // First ensure creates with default topic + show_examples off + refresh off
     const created = await ensureChat(db, 7);
-    expect(created.topic).toBe("all");
+    expect(created.topics).toEqual(allTopicsSelected());
     expect(created.show_examples).toBe(false);
     expect(created.refresh_words_every_time).toBe(false);
     expect(runs.some((r) => r.sql.includes("INSERT INTO chats"))).toBe(true);
     const insert = runs.find((r) => r.sql.includes("INSERT"))!;
     expect(insert.binds).toContain("all");
     expect(insert.binds).toContain(0);
+    expect(insert.sql).toContain("topics");
     expect(insert.sql).toContain("show_examples");
     expect(insert.sql).toContain("refresh_words_every_time");
 
-    const updated = await updateChat(db, 7, { topic: "ai" });
-    expect(updated.topic).toBe("ai");
+    const updated = await updateChat(db, 7, { topics: ["ai"] });
+    expect(updated.topics).toEqual(["ai"]);
     expect(
       runs.some(
-        (r) => r.sql.includes("topic = ?") && r.binds.includes("ai"),
+        (r) => r.sql.includes("topics = ?") && r.binds.includes("ai"),
       ),
     ).toBe(true);
+
+    const multi = await updateChat(db, 7, { topics: ["tech", "ai"] });
+    expect(multi.topics).toEqual(["ai", "tech"]);
+    expect(storedTopics).toBe("ai,tech");
 
     const toggled = await updateChat(db, 7, { show_examples: true });
     expect(toggled.show_examples).toBe(true);
@@ -230,7 +309,7 @@ describe("updateChat topic / show_examples / refresh persistence (mock D1)", () 
 });
 
 describe("daily_words get/upsert (mock D1)", () => {
-  it("round-trips word ids for (chat, date, level, topic)", async () => {
+  it("round-trips word ids for (chat, date, level, topicsKey)", async () => {
     const store = new Map<string, string>();
 
     const db = {
@@ -281,8 +360,12 @@ describe("daily_words get/upsert (mock D1)", () => {
     ]);
     expect(await getDailyWords(db, 1, "2026-12-26", "B2", "nature")).toBeNull();
 
-    await upsertDailyWords(db, 1, "2026-12-26", "B2", "ai", ["x", "y", "z"]);
-    expect(await getDailyWords(db, 1, "2026-12-26", "B2", "ai")).toEqual([
+    await upsertDailyWords(db, 1, "2026-12-26", "B2", "ai,nature", [
+      "x",
+      "y",
+      "z",
+    ]);
+    expect(await getDailyWords(db, 1, "2026-12-26", "B2", "ai,nature")).toEqual([
       "x",
       "y",
       "z",

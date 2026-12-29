@@ -3,7 +3,7 @@ import type {
   ChatSettings,
   EnglishLevel,
   GeoCity,
-  VocabTopic,
+  TopicSelection,
 } from "../types";
 import {
   DEFAULT_CITY,
@@ -11,10 +11,11 @@ import {
   DEFAULT_REFRESH_WORDS_EVERY_TIME,
   DEFAULT_SEND_TIME,
   DEFAULT_SHOW_EXAMPLES,
-  DEFAULT_TOPIC,
+  DEFAULT_TOPICS_KEY,
   normalizeRefreshWordsEveryTime,
   normalizeShowExamples,
-  normalizeTopic,
+  normalizeTopics,
+  serializeTopics,
 } from "../types";
 
 interface ChatRow {
@@ -26,6 +27,7 @@ interface ChatRow {
   timezone: string;
   level: string;
   topic?: string | null;
+  topics?: string | null;
   show_examples?: number | null;
   refresh_words_every_time?: number | null;
   send_time: string;
@@ -45,7 +47,7 @@ export function mapRow(row: ChatRow): ChatSettings {
     longitude: row.longitude,
     timezone: row.timezone,
     level: row.level as EnglishLevel,
-    topic: normalizeTopic(row.topic),
+    topics: normalizeTopics(row.topics, row.topic),
     show_examples: normalizeShowExamples(row.show_examples),
     refresh_words_every_time: normalizeRefreshWordsEveryTime(
       row.refresh_words_every_time,
@@ -81,8 +83,8 @@ export async function ensureChat(
     .prepare(
       `INSERT INTO chats (
         chat_id, city_name, country, latitude, longitude, timezone,
-        level, topic, show_examples, refresh_words_every_time, send_time, paused
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        level, topic, topics, show_examples, refresh_words_every_time, send_time, paused
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     )
     .bind(
       chatId,
@@ -92,7 +94,8 @@ export async function ensureChat(
       DEFAULT_CITY.longitude,
       DEFAULT_CITY.timezone,
       DEFAULT_LEVEL,
-      DEFAULT_TOPIC,
+      DEFAULT_TOPICS_KEY,
+      DEFAULT_TOPICS_KEY,
       DEFAULT_SHOW_EXAMPLES ? 1 : 0,
       DEFAULT_REFRESH_WORDS_EVERY_TIME ? 1 : 0,
       DEFAULT_SEND_TIME,
@@ -110,7 +113,7 @@ export async function updateChat(
   patch: Partial<{
     city: GeoCity;
     level: EnglishLevel;
-    topic: VocabTopic;
+    topics: TopicSelection;
     show_examples: boolean;
     refresh_words_every_time: boolean;
     send_time: string;
@@ -143,9 +146,11 @@ export async function updateChat(
     sets.push("level = ?");
     values.push(patch.level);
   }
-  if (patch.topic !== undefined) {
-    sets.push("topic = ?");
-    values.push(normalizeTopic(patch.topic));
+  if (patch.topics !== undefined) {
+    const key = serializeTopics(patch.topics);
+    // Keep legacy `topic` in sync for any pre-deploy readers / tooling.
+    sets.push("topics = ?", "topic = ?");
+    values.push(key, key.includes(",") ? DEFAULT_TOPICS_KEY : key);
   }
   if (patch.show_examples !== undefined) {
     sets.push("show_examples = ?");
@@ -223,20 +228,20 @@ export async function markWordsSent(
   await db.batch(stmts);
 }
 
-/** Cached word IDs for a (chat, local_date, level, topic) digest slot. */
+/** Cached word IDs for a (chat, local_date, level, topicsKey) digest slot. */
 export async function getDailyWords(
   db: D1Database,
   chatId: number,
   localDate: string,
   level: EnglishLevel,
-  topic: VocabTopic,
+  topicsKey: string,
 ): Promise<string[] | null> {
   const row = await db
     .prepare(
       `SELECT words_json FROM daily_words
        WHERE chat_id = ? AND local_date = ? AND level = ? AND topic = ?`,
     )
-    .bind(chatId, localDate, level, normalizeTopic(topic))
+    .bind(chatId, localDate, level, topicsKey)
     .first<{ words_json: string }>();
 
   if (!row?.words_json) return null;
@@ -255,13 +260,13 @@ export async function getDailyWords(
   }
 }
 
-/** Upsert today's word IDs for (chat, local_date, level, topic). */
+/** Upsert today's word IDs for (chat, local_date, level, topicsKey). */
 export async function upsertDailyWords(
   db: D1Database,
   chatId: number,
   localDate: string,
   level: EnglishLevel,
-  topic: VocabTopic,
+  topicsKey: string,
   wordIds: readonly string[],
 ): Promise<void> {
   await db
@@ -271,13 +276,7 @@ export async function upsertDailyWords(
        ON CONFLICT(chat_id, local_date, level, topic)
        DO UPDATE SET words_json = excluded.words_json`,
     )
-    .bind(
-      chatId,
-      localDate,
-      level,
-      normalizeTopic(topic),
-      JSON.stringify([...wordIds]),
-    )
+    .bind(chatId, localDate, level, topicsKey, JSON.stringify([...wordIds]))
     .run();
 }
 

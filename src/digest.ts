@@ -14,7 +14,7 @@ import {
 import { fetchWeather } from "./weather/open-meteo";
 import { formatWeatherBlock } from "./weather/format";
 import { formatDisplayDate, getLocalParts } from "./schedule/time";
-import type { ChatSettings, VocabWord } from "./types";
+import { serializeTopics, type ChatSettings, type VocabWord } from "./types";
 import type { TelegramClient } from "./telegram/api";
 
 export async function buildDigestMessage(
@@ -36,7 +36,8 @@ export async function buildDigestMessage(
   });
 
   const localDate = getLocalParts(new Date(), chat.timezone).date;
-  const filter = { level: chat.level, topic: chat.topic };
+  const topicsKey = serializeTopics(chat.topics);
+  const filter = { level: chat.level, topics: chat.topics };
 
   let words: VocabWord[] | null = null;
   let fromCache = false;
@@ -47,7 +48,7 @@ export async function buildDigestMessage(
       chat.chat_id,
       localDate,
       chat.level,
-      chat.topic,
+      topicsKey,
     );
     if (cachedIds) {
       const resolved = wordsByIds(cachedIds);
@@ -83,7 +84,7 @@ export async function buildDigestMessage(
     "",
     formatWeatherBlock(weather),
     "",
-    formatVocabBlock(words, chat.topic, chat.show_examples),
+    formatVocabBlock(words, chat.topics, chat.show_examples),
   ].join("\n");
 
   return {
@@ -110,7 +111,7 @@ export async function sendDigest(
       chat.chat_id,
       digest.localDate,
       chat.level,
-      chat.topic,
+      serializeTopics(chat.topics),
       digest.wordIds.map((w) => w.id),
     );
   }

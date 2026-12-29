@@ -8,6 +8,7 @@ import {
   invalidTimeText,
   languageMenuText,
   settingsMenuText,
+  topicMenuText,
 } from "../messages/ru";
 import { parseHhMm } from "../schedule/time";
 import {
@@ -15,12 +16,14 @@ import {
   LEVELS,
   TIME_PRESETS,
   TOPIC_LABELS,
-  TOPICS,
+  TOPIC_TAGS,
+  allTopicsSelected,
   formatLevelLabel,
-  normalizeTopic,
+  formatTopicsFullLabel,
+  toggleTopicSelection,
   type AwaitingInput,
   type EnglishLevel,
-  type VocabTopic,
+  type VocabTopicTag,
 } from "../types";
 import { geocodeCity } from "../weather/open-meteo";
 import {
@@ -278,8 +281,8 @@ async function handleCallback(
         tg,
         chatId,
         messageId,
-        `🗂 Тема слов (сейчас *${TOPIC_LABELS[chat.topic]}*):`,
-        topicKeyboard(chat.topic),
+        topicMenuText(chat),
+        topicKeyboard(chat.topics),
       );
       await tg.answerCallbackQuery(cq.id);
       return;
@@ -418,24 +421,76 @@ async function handleCallback(
       return;
     }
 
-    if (data.startsWith("topic:")) {
-      const topic = normalizeTopic(data.slice("topic:".length));
-      if (!(TOPICS as readonly string[]).includes(data.slice("topic:".length))) {
-        await tg.answerCallbackQuery(cq.id, "Неизвестная тема");
-        return;
-      }
+    if (data === "topic:all") {
       const updated = await updateChat(env.DB, chatId, {
-        topic: topic as VocabTopic,
+        topics: allTopicsSelected(),
         awaiting: null,
       });
       await editOrSend(
         tg,
         chatId,
         messageId,
-        languageMenuText(updated),
-        languageKeyboard(updated),
+        topicMenuText(updated),
+        topicKeyboard(updated.topics),
       );
-      await tg.answerCallbackQuery(cq.id, TOPIC_LABELS[updated.topic]);
+      await tg.answerCallbackQuery(cq.id, "Все темы");
+      return;
+    }
+
+    if (data.startsWith("topic:toggle:")) {
+      const tag = data.slice("topic:toggle:".length) as VocabTopicTag;
+      if (!(TOPIC_TAGS as readonly string[]).includes(tag)) {
+        await tg.answerCallbackQuery(cq.id, "Неизвестная тема");
+        return;
+      }
+      const result = toggleTopicSelection(chat.topics, tag);
+      if (!result.ok) {
+        await tg.answerCallbackQuery(cq.id, "Нужна хотя бы одна тема");
+        return;
+      }
+      const updated = await updateChat(env.DB, chatId, {
+        topics: result.topics,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        topicMenuText(updated),
+        topicKeyboard(updated.topics),
+      );
+      const included = result.topics.includes(tag);
+      await tg.answerCallbackQuery(
+        cq.id,
+        included ? TOPIC_LABELS[tag] : `Исключено: ${TOPIC_LABELS[tag]}`,
+      );
+      return;
+    }
+
+    // Legacy single-select callbacks (topic:ai) — treat as toggle for old keyboards.
+    if (data.startsWith("topic:")) {
+      const tag = data.slice("topic:".length) as VocabTopicTag;
+      if (!(TOPIC_TAGS as readonly string[]).includes(tag)) {
+        await tg.answerCallbackQuery(cq.id, "Неизвестная тема");
+        return;
+      }
+      const result = toggleTopicSelection(chat.topics, tag);
+      if (!result.ok) {
+        await tg.answerCallbackQuery(cq.id, "Нужна хотя бы одна тема");
+        return;
+      }
+      const updated = await updateChat(env.DB, chatId, {
+        topics: result.topics,
+        awaiting: null,
+      });
+      await editOrSend(
+        tg,
+        chatId,
+        messageId,
+        topicMenuText(updated),
+        topicKeyboard(updated.topics),
+      );
+      await tg.answerCallbackQuery(cq.id, formatTopicsFullLabel(updated.topics));
       return;
     }
 

@@ -20,6 +20,7 @@ const chatRow = {
   timezone: "Europe/Minsk",
   level: "B2",
   topic: "all",
+  topics: "all",
   show_examples: 1,
   refresh_words_every_time: 0,
   send_time: "08:00",

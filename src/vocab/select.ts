@@ -1,53 +1,54 @@
 import type {
   EnglishLevel,
-  VocabTopic,
+  TopicSelection,
   VocabTopicTag,
   VocabWord,
 } from "../types";
-import { TOPIC_LABELS } from "../types";
+import {
+  allTopicsSelected,
+  formatTopicsFullLabel,
+  isAllTopics,
+} from "../types";
 import { VOCAB_DATASET } from "./dataset";
 
 export interface VocabFilter {
   level: EnglishLevel;
-  topic: VocabTopic;
+  topics: TopicSelection;
 }
 
 /**
- * Build the selection pool for (level, topic).
- * If the exact (level, topic) combo has fewer than `minPool` words and level
- * is specific, widen to all levels within the same topic so digests can
- * always return enough words.
+ * Build the selection pool for (level, topics).
+ * If the exact (level, topics) combo has fewer than `minPool` words and level
+ * is specific, widen to all levels within the same topic selection so digests
+ * can always return enough words.
  */
 export function wordsForFilter(
   filter: VocabFilter,
   minPool = 3,
 ): { words: VocabWord[]; widenedLevel: boolean } {
-  const exact = filterWords(filter.level, filter.topic);
-  if (
-    exact.length < minPool &&
-    filter.level !== "Mix" &&
-    filter.topic !== "all"
-  ) {
-    return { words: filterWords("Mix", filter.topic), widenedLevel: true };
-  }
-  // Also widen when topic=all but specific level pool is somehow tiny
+  const exact = filterWords(filter.level, filter.topics);
   if (exact.length < minPool && filter.level !== "Mix") {
-    return { words: filterWords("Mix", filter.topic), widenedLevel: true };
+    return { words: filterWords("Mix", filter.topics), widenedLevel: true };
   }
   return { words: exact, widenedLevel: false };
 }
 
-function filterWords(level: EnglishLevel, topic: VocabTopic): VocabWord[] {
+function filterWords(
+  level: EnglishLevel,
+  topics: TopicSelection,
+): VocabWord[] {
+  const all = isAllTopics(topics);
+  const allowed = all ? null : new Set(topics);
   return VOCAB_DATASET.filter((w) => {
     const levelOk = level === "Mix" || w.level === level;
-    const topicOk = topic === "all" || w.topic === topic;
+    const topicOk = allowed === null || allowed.has(w.topic);
     return levelOk && topicOk;
   });
 }
 
 /** @deprecated Prefer wordsForFilter — kept for callers/tests that only care about level. */
 export function wordsForLevel(level: EnglishLevel): VocabWord[] {
-  return wordsForFilter({ level, topic: "all" }).words;
+  return wordsForFilter({ level, topics: allTopicsSelected() }).words;
 }
 
 /**
@@ -77,7 +78,9 @@ export function selectVocabulary(
   count = 3,
 ): { words: VocabWord[]; exhausted: boolean; pool: VocabWord[] } {
   const normalized: VocabFilter =
-    typeof filter === "string" ? { level: filter, topic: "all" } : filter;
+    typeof filter === "string"
+      ? { level: filter, topics: allTopicsSelected() }
+      : filter;
 
   const { words: pool } = wordsForFilter(normalized, count);
   if (pool.length === 0) {
@@ -106,17 +109,16 @@ export function selectVocabulary(
 
 export function formatVocabBlock(
   words: VocabWord[],
-  topic: VocabTopic = "all",
+  topics: TopicSelection = allTopicsSelected(),
   showExamples = true,
 ): string {
   if (words.length === 0) {
     return "📚 *Слова:* сегодня пул пуст.";
   }
 
-  const title =
-    topic === "all"
-      ? "📚 *Слова дня*"
-      : `📚 *Слова дня* · ${escapeMarkdown(TOPIC_LABELS[topic])}`;
+  const title = isAllTopics(topics)
+    ? "📚 *Слова дня*"
+    : `📚 *Слова дня* · ${escapeMarkdown(formatTopicsFullLabel(topics))}`;
 
   const lines = words.map((w, i) => {
     // Word, IPA, and translation on one line (no part of speech).

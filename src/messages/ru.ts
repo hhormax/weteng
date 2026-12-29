@@ -1,8 +1,8 @@
 import type { ChatSettings } from "../types";
 import {
-  TOPIC_LABELS,
   formatLanguageSummary,
   formatLevelLabel,
+  formatTopicsFullLabel,
 } from "../types";
 
 export function examplesLabel(on: boolean): string {
@@ -27,7 +27,7 @@ export function settingsSummary(chat: ChatSettings): string {
   return [
     `🏙 Город: *${escape(loc)}*`,
     `🗺 Часовой пояс: \`${chat.timezone}\``,
-    `📚 Язык: *${escape(formatLanguageSummary(chat.level, chat.topic))}* · примеры ${examplesLabel(chat.show_examples)} · слова ${wordsRefreshLabel(chat.refresh_words_every_time)}`,
+    `📚 Язык: *${escape(formatLanguageSummary(chat.level, chat.topics))}* · примеры ${examplesLabel(chat.show_examples)} · слова ${wordsRefreshLabel(chat.refresh_words_every_time)}`,
     `⏰ Время: *${chat.send_time}* (местное)`,
     `Статус: ${status}`,
   ].join("\n");
@@ -42,11 +42,21 @@ export function languageMenuText(chat: ChatSettings): string {
     "📚 *Язык*",
     "",
     `📊 Уровень: *${escape(formatLevelLabel(chat.level))}*`,
-    `🗂 Тема: *${escape(TOPIC_LABELS[chat.topic])}*`,
+    `🗂 Тема: *${escape(formatTopicsFullLabel(chat.topics))}*`,
     `💬 Примеры: *${examplesLabel(chat.show_examples)}*`,
     `🔄 Слова: *${escape(wordsRefreshLabel(chat.refresh_words_every_time))}*`,
     "",
     "Выбери, что настроить:",
+  ].join("\n");
+}
+
+export function topicMenuText(chat: ChatSettings): string {
+  return [
+    "🗂 *Темы слов*",
+    "",
+    `Сейчас: *${escape(formatTopicsFullLabel(chat.topics))}*`,
+    "",
+    "Отметь темы, из которых брать слова:",
   ].join("\n");
 }
 

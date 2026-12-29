@@ -1,6 +1,9 @@
 export type EnglishLevel = "A2" | "B1" | "B2" | "C1" | "Mix";
 
-/** Topic slug stored in D1 / used for vocab filtering. `all` = no topic filter. */
+/**
+ * Legacy single-topic / "all" slug (D1 `topic` column, daily_words keys for old rows).
+ * Prefer `TopicSelection` + `serializeTopics` for new code.
+ */
 export type VocabTopic =
   | "all"
   | "ai"
@@ -16,6 +19,9 @@ export type VocabTopic =
 /** Topics that words can be tagged with (excludes the `all` filter). */
 export type VocabTopicTag = Exclude<VocabTopic, "all">;
 
+/** Non-empty set of included topic tags (always canonicalized). */
+export type TopicSelection = readonly VocabTopicTag[];
+
 export type AwaitingInput = "city" | "custom_time" | null;
 
 export interface ChatSettings {
@@ -26,12 +32,13 @@ export interface ChatSettings {
   longitude: number;
   timezone: string;
   level: EnglishLevel;
-  topic: VocabTopic;
+  /** Included vocabulary topics (never empty). */
+  topics: TopicSelection;
   /** When true, digest includes example sentence + Russian under each word. */
   show_examples: boolean;
   /**
    * When true, every digest call picks fresh words.
-   * When false (default), words for (date, level, topic) stay fixed until local_date changes.
+   * When false (default), words for (date, level, topics key) stay fixed until local_date changes.
    */
   refresh_words_every_time: boolean;
   send_time: string;
@@ -91,7 +98,8 @@ export const DEFAULT_CITY: GeoCity = {
 };
 
 export const DEFAULT_LEVEL: EnglishLevel = "B2";
-export const DEFAULT_TOPIC: VocabTopic = "all";
+/** Canonical DB / cache key for “all topics selected”. */
+export const DEFAULT_TOPICS_KEY = "all";
 export const DEFAULT_SHOW_EXAMPLES = false;
 export const DEFAULT_REFRESH_WORDS_EVERY_TIME = false;
 export const DEFAULT_SEND_TIME = "08:00";
@@ -126,8 +134,8 @@ export const TIME_PRESETS = [
 
 export const LEVELS: EnglishLevel[] = ["A2", "B1", "B2", "C1", "Mix"];
 
-export const TOPICS: VocabTopic[] = [
-  "all",
+/** Display / toggle order for topic tags (no `all`). */
+export const TOPIC_TAGS: VocabTopicTag[] = [
   "ai",
   "tech",
   "nature",
@@ -139,8 +147,10 @@ export const TOPICS: VocabTopic[] = [
   "society",
 ];
 
-export const TOPIC_LABELS: Record<VocabTopic, string> = {
-  all: "🌐 Все темы",
+/** @deprecated Use TOPIC_TAGS; kept for tests that still list the legacy `all` option. */
+export const TOPICS: VocabTopic[] = ["all", ...TOPIC_TAGS];
+
+export const TOPIC_LABELS: Record<VocabTopicTag, string> = {
   ai: "🤖 ИИ и ML",
   tech: "💻 Технологии и IT",
   nature: "🌿 Природа",
@@ -152,11 +162,120 @@ export const TOPIC_LABELS: Record<VocabTopic, string> = {
   society: "🧠 Психология и общество",
 };
 
-export function normalizeTopic(raw: string | null | undefined): VocabTopic {
-  if (raw && (TOPICS as readonly string[]).includes(raw)) {
-    return raw as VocabTopic;
+export const ALL_TOPICS_LABEL = "🌐 Все темы";
+
+const TOPIC_TAG_SET = new Set<string>(TOPIC_TAGS);
+
+/** Canonical sort for stable cache keys (alphabetical by slug). */
+export function sortTopicTags(tags: Iterable<VocabTopicTag>): VocabTopicTag[] {
+  return [...tags].sort((a, b) => a.localeCompare(b));
+}
+
+export function allTopicsSelected(): TopicSelection {
+  return sortTopicTags(TOPIC_TAGS);
+}
+
+export function isAllTopics(topics: TopicSelection): boolean {
+  if (topics.length !== TOPIC_TAGS.length) return false;
+  const set = new Set(topics);
+  return TOPIC_TAGS.every((t) => set.has(t));
+}
+
+/**
+ * Serialize selection for D1 / daily_words PK.
+ * All topics → `all`; one → that tag; else → comma-sorted tags.
+ */
+export function serializeTopics(topics: TopicSelection): string {
+  const sorted = sortTopicTags(topics);
+  if (sorted.length === 0) return DEFAULT_TOPICS_KEY;
+  if (isAllTopics(sorted)) return DEFAULT_TOPICS_KEY;
+  if (sorted.length === 1) return sorted[0]!;
+  return sorted.join(",");
+}
+
+/**
+ * Parse stored key / legacy `topic` value into a non-empty selection.
+ * Unknown / empty → all topics.
+ */
+export function parseTopics(raw: string | null | undefined): TopicSelection {
+  if (raw == null || raw === "" || raw === "all") {
+    return allTopicsSelected();
   }
-  return DEFAULT_TOPIC;
+
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const tags = new Set<VocabTopicTag>();
+  for (const part of parts) {
+    if (TOPIC_TAG_SET.has(part)) {
+      tags.add(part as VocabTopicTag);
+    }
+  }
+
+  if (tags.size === 0) return allTopicsSelected();
+  return sortTopicTags(tags);
+}
+
+/**
+ * Resolve chat topics from new `topics` column, falling back to legacy `topic`.
+ */
+export function normalizeTopics(
+  topicsRaw: string | null | undefined,
+  legacyTopic?: string | null | undefined,
+): TopicSelection {
+  if (topicsRaw != null && topicsRaw !== "") {
+    return parseTopics(topicsRaw);
+  }
+  return parseTopics(legacyTopic);
+}
+
+/** @deprecated Prefer parseTopics / normalizeTopics. */
+export function normalizeTopic(raw: string | null | undefined): VocabTopic {
+  if (raw === "all") return "all";
+  if (raw && TOPIC_TAG_SET.has(raw)) return raw as VocabTopicTag;
+  // Multi-select keys are not a single VocabTopic — treat as all for legacy callers.
+  if (raw && raw.includes(",")) return "all";
+  return "all";
+}
+
+export const DEFAULT_TOPIC: VocabTopic = "all";
+
+/**
+ * Toggle one tag in the selection.
+ * Returns `{ ok: false }` when trying to uncheck the last remaining topic.
+ */
+export function toggleTopicSelection(
+  current: TopicSelection,
+  tag: VocabTopicTag,
+): { ok: true; topics: TopicSelection } | { ok: false; topics: TopicSelection } {
+  const set = new Set(current);
+  if (set.has(tag)) {
+    if (set.size <= 1) {
+      return { ok: false, topics: sortTopicTags(set) };
+    }
+    set.delete(tag);
+  } else {
+    set.add(tag);
+  }
+  return { ok: true, topics: sortTopicTags(set) };
+}
+
+/** Compact label for menus / settings: «Все темы», one name, or «N темы». */
+export function formatTopicsLabel(topics: TopicSelection): string {
+  if (isAllTopics(topics)) return "Все темы";
+  if (topics.length === 1) {
+    return TOPIC_LABELS[topics[0]!].replace(/^[^\s]+\s/, "");
+  }
+  return `${topics.length} темы`;
+}
+
+/** Full label with emoji for language menu / topic screen. */
+export function formatTopicsFullLabel(topics: TopicSelection): string {
+  if (isAllTopics(topics)) return ALL_TOPICS_LABEL;
+  if (topics.length === 1) return TOPIC_LABELS[topics[0]!];
+  return `${topics.length} темы`;
 }
 
 export function formatLevelLabel(level: EnglishLevel): string {
@@ -165,11 +284,7 @@ export function formatLevelLabel(level: EnglishLevel): string {
 
 export function formatLanguageSummary(
   level: EnglishLevel,
-  topic: VocabTopic,
+  topics: TopicSelection,
 ): string {
-  const topicShort =
-    topic === "all"
-      ? "Все темы"
-      : TOPIC_LABELS[topic].replace(/^[^\s]+\s/, "");
-  return `${formatLevelLabel(level)} · ${topicShort}`;
+  return `${formatLevelLabel(level)} · ${formatTopicsLabel(topics)}`;
 }
